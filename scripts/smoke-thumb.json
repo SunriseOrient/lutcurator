@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async () => { document.querySelectorAll('.seg-btn')[1]?.click(); const seen = new Set(); for (let i = 0; i < 60; i++) { const t = (document.querySelector('.statusbar') || {}).innerText || ''; if (t.indexOf('缩略图') >= 0) seen.add(t.replace(/\\s+/g, ' ').trim()); await new Promise(r => setTimeout(r, 70)); } return JSON.stringify([...seen].slice(0, 6)); })()",
+    "wait": 400,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-thumb.png"
+  }
+]

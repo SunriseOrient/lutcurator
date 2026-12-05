@@ -1,0 +1,41 @@
+export const IPC = {
+  dirPick: 'dir:pick',
+  dirAdd: 'dir:add',
+  dirList: 'dir:list',
+  dirRemove: 'dir:remove',
+  dirScan: 'dir:scan',
+  dirChildren: 'dir:children',
+
+  lutList: 'lut:list',
+  lutData: 'lut:data',
+  lutRename: 'lut:rename',
+  lutSetTags: 'lut:setTags',
+  lutTouch: 'lut:touch',
+  lutReorder: 'lut:reorder',
+
+  photoList: 'photo:list',
+  photoPreview: 'photo:preview',
+
+  tagList: 'tag:list',
+  tagUpsert: 'tag:upsert',
+  tagRemove: 'tag:remove',
+
+  exportRun: 'export:run',
+  exportCancel: 'export:cancel',
+  exportPickDir: 'export:pickDir',
+
+  settingsGet: 'settings:get',
+  settingsSet: 'settings:set',
+
+  /** 仅供渲染进程做 GPU/CPU 一致性自检 */
+  debugApplyLut: 'debug:applyLut',
+
+  /** 同步系统窗口按钮（最小化/最大化/关闭）的配色 */
+  windowSetOverlay: 'window:setOverlay',
+
+  taskProgress: 'task:progress',
+  taskDone: 'task:done',
+  indexUpdated: 'index:updated'
+} as const
+
+export type IpcChannel = (typeof IPC)[keyof typeof IPC]

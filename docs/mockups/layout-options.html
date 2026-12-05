@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>LUTelier v1 布局候选</title>
+<style>
+  :root{
+    --bg:#141418; --panel:#1c1c22; --panel2:#23232b; --panel3:#2b2b35;
+    --line:#32323d; --text:#e8e8ee; --dim:#8f8f9c; --dim2:#6b6b78;
+    --accent:#4c9aff; --accent-dim:#1e3a5f; --warn:#ffb454; --ok:#5ac47d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#3a3a46;border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:#4a4a58}
+  body{background:#0b0b0e;color:var(--text);
+       font:13px/1.5 "Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;padding:28px}
+  h1{font-size:19px;font-weight:600;margin-bottom:6px}
+  .sub{color:var(--dim);font-size:12px;margin-bottom:26px}
+  .option{margin-bottom:34px}
+  .opt-head{display:flex;align-items:baseline;gap:10px;margin-bottom:9px}
+  .opt-tag{background:var(--accent);color:#fff;border-radius:3px;padding:1px 7px;
+           font-size:11px;font-weight:600;flex:none}
+  .opt-name{font-size:15px;font-weight:600}
+  .opt-desc{color:var(--dim);font-size:12px}
+  .mock{width:1300px;height:650px;background:var(--bg);border:1px solid var(--line);
+        border-radius:8px;overflow:hidden;display:flex;box-shadow:0 8px 32px rgba(0,0,0,.5)}
+  .mock>*{min-height:0;min-width:0}
+  .col{display:flex;flex-direction:column;min-width:0}
+  .sidebar{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto}
+  .panel{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto}
+  .sect{padding:10px 0 4px}
+  .sect-t{color:var(--dim2);font-size:10px;letter-spacing:.12em;padding:0 12px 5px;
+          text-transform:uppercase;font-weight:600}
+  .nav-i{display:flex;align-items:center;gap:7px;padding:5px 12px;color:var(--dim);font-size:12px}
+  .nav-i.on{background:var(--accent-dim);color:#cfe3ff}
+  .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55;flex:none}
+  .nav-i .cnt{margin-left:auto;color:var(--dim2);font-size:11px}
+  .ico{width:13px;text-align:center;opacity:.8;flex:none}
+  .search{margin:9px 10px;background:var(--panel2);border:1px solid var(--line);
+          border-radius:5px;padding:5px 9px;color:var(--dim2);font-size:12px}
+
+  /* LUT 列表 */
+  .lst-h{padding:11px 12px 8px;display:flex;align-items:center;gap:8px}
+  .lst-h b{font-size:13px;font-weight:600}
+  .lst-h .sp{margin-left:auto;color:var(--dim2);font-size:11px}
+  .li{display:flex;gap:9px;padding:7px 12px;align-items:center;border-left:2px solid transparent}
+  .li.on{background:var(--panel3);border-left-color:var(--accent)}
+  .th{width:42px;height:42px;border-radius:4px;flex:none;background-size:cover}
+  .li-t{min-width:0;flex:1}
+  .li-n{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .li-m{color:var(--dim2);font-size:10.5px;margin-top:2px;display:flex;gap:5px;align-items:center}
+  .chip{background:var(--panel3);border:1px solid var(--line);border-radius:3px;
+        padding:0 5px;font-size:10px;color:var(--dim)}
+  .chip.on{border-color:var(--accent);color:#a8ccff}
+  .star{color:var(--warn);font-size:11px}
+
+  /* 工具条 */
+  .bar{height:40px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+       gap:10px;padding:0 12px;background:var(--panel);flex:none}
+  .btn{border:1px solid var(--line);background:var(--panel2);border-radius:4px;
+       padding:3px 9px;font-size:11.5px;color:var(--dim)}
+  .btn.on{background:var(--accent-dim);border-color:var(--accent);color:#cfe3ff}
+  .btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .sl{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11.5px}
+  .track{width:88px;height:3px;background:var(--panel3);border-radius:2px;position:relative}
+  .fill{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:2px}
+  .knob{position:absolute;top:-4px;width:11px;height:11px;border-radius:50%;
+        background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.6)}
+
+  /* 舞台 */
+  .stage{flex:1;position:relative;background:#0e0e12;overflow:hidden;min-height:0}
+  .shot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+        width:760px;aspect-ratio:3/2;border-radius:4px;overflow:hidden;
+        max-width:calc(100% - 48px);max-height:calc(100% - 32px)}
+  .side{position:absolute;top:0;bottom:0;width:50%;background-size:cover}
+  .side.l{left:0}
+  .side.r{right:0}
+  .sl-div{position:absolute;top:0;bottom:0;left:50%;width:1px;background:rgba(255,255,255,.85)}
+  .sl-h{position:absolute;top:8px;font-size:10.5px;background:rgba(0,0,0,.6);
+        padding:2px 7px;border-radius:3px;color:#fff}
+  .badge{position:absolute;bottom:8px;right:10px;font-size:10px;color:var(--dim);
+         background:rgba(0,0,0,.5);padding:2px 7px;border-radius:3px}
+
+  /* 网格 */
+  .grid{display:grid;gap:8px;padding:10px 12px;background:var(--bg);flex:none}
+  .cell{position:relative;border-radius:4px;overflow:hidden;background-size:cover;
+        border:2px solid transparent}
+  .cell.on{border-color:var(--accent)}
+  .cell-n{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;font-size:10px;
+          background:linear-gradient(transparent,rgba(0,0,0,.85));white-space:nowrap;
+          overflow:hidden;text-overflow:ellipsis}
+  .cell-i{position:absolute;top:3px;right:4px;font-size:10px;color:#fff;
+          background:rgba(0,0,0,.5);border-radius:2px;padding:0 4px}
+
+  /* 底部胶片条 */
+  .strip{height:132px;border-top:1px solid var(--line);background:var(--panel);
+         display:flex;align-items:center;gap:8px;padding:0 12px;flex:none;overflow:hidden}
+  .strip-i{width:96px;height:76px;border-radius:4px;background-size:cover;flex:none;
+           border:2px solid transparent;position:relative}
+  .strip-i.on{border-color:var(--accent)}
+  .strip-n{position:absolute;bottom:0;left:0;right:0;font-size:9.5px;padding:2px 4px;
+           background:linear-gradient(transparent,rgba(0,0,0,.85));white-space:nowrap;
+           overflow:hidden;text-overflow:ellipsis}
+
+  .statusbar{height:26px;border-top:1px solid var(--line);background:var(--panel);
+             display:flex;align-items:center;gap:14px;padding:0 12px;color:var(--dim2);
+             font-size:11px;flex:none}
+  .prog{width:150px;height:4px;background:var(--panel3);border-radius:2px;overflow:hidden}
+  .prog>i{display:block;height:100%;width:62%;background:var(--accent)}
+  .foot{color:var(--dim2);font-size:11.5px;margin-top:7px;padding-left:2px}
+  .tag-i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:4px}
+</style>
+</head>
+<body>
+
+<h1>LUTelier v1 —— 界面布局候选方案</h1>
+<div class="sub">
+  默认暗色主题 · 核心场景：LUT 浏览模式（同一张照片 × 多个 LUT）· 当前生效 LUT 唯一 · 对比 = LUT 图 vs 原图
+</div>
+
+<div id="root"></div>
+
+<script>
+const PHOTO = 'linear-gradient(170deg,#f7b267 0%,#e07a5f 32%,#7b3f61 58%,#2b1b3a 100%)';
+const PHOTO2 = 'linear-gradient(170deg,#a3d5ff 0%,#5f8fc7 40%,#2b3a63 100%)';
+
+const LUTS = [
+  {n:'Teal & Orange v3', m:'33³', t:['电影感','暖'], f:'hue-rotate(-18deg) saturate(1.35) contrast(1.12)', s:1},
+  {n:'Kodak Portra 400', m:'33³', t:['胶片','人像'], f:'sepia(.22) saturate(1.15) contrast(.94) brightness(1.06)', s:0},
+  {n:'Bleach Bypass',   m:'33³', t:['高对比'], f:'saturate(.42) contrast(1.42) brightness(1.04)', s:0},
+  {n:'VHS Dream 1994',  m:'17³', t:['复古','冷'], f:'hue-rotate(28deg) saturate(1.5) contrast(.9) brightness(1.1)', s:0},
+  {n:'Bleached Cyan',   m:'65³', t:['冷','青'], f:'hue-rotate(38deg) saturate(.8) contrast(1.2) brightness(1.12)', s:0},
+  {n:'Sunset Fade',     m:'33³', t:['暖','人像'], f:'sepia(.3) saturate(1.25) contrast(.9) brightness(1.08)', s:1},
+  {n:'Cine Noir',       m:'33³', t:['黑白','高对比'], f:'grayscale(1) contrast(1.35)', s:0},
+];
+
+function lutThumb(l, size){
+  return `<div class="th" style="width:${size}px;height:${size}px;background-image:${PHOTO};filter:${l.f}"></div>`;
+}
+function lutCell(l, h){
+  return `<div class="cell ${l.s?'on':''}" style="height:${h}px;background-image:${PHOTO};filter:${l.f}">
+    <div class="cell-i">${l.m}</div><div class="cell-n">${l.n}</div></div>`;
+}
+function lutRow(l, on){
+  return `<div class="li ${on?'on':''}">
+    ${lutThumb(l,42)}
+    <div class="li-t">
+      <div class="li-n">${l.s?'<span class="star">★</span> ':''}${l.n}</div>
+      <div class="li-m"><span>${l.m}</span>${l.t.map((x,i)=>`<span class="chip ${i===0?'on':''}">${x}</span>`).join('')}</div>
+    </div></div>`;
+}
+
+function nav(){
+  return `<div class="col sidebar" style="width:212px;flex:none">
+    <div class="search">🔍 搜索 LUT / 标签</div>
+    <div class="sect"><div class="sect-t">LUT 目录</div>
+      ${['Teal & Orange','Film Emulation','Portrait','Utility'].map((x,i)=>
+        `<div class="nav-i ${i===0?'on':''}"><span class="dot"></span>${x}<span class="cnt">${[18,64,23,9][i]}</span></div>`).join('')}
+    </div>
+    <div class="sect"><div class="sect-t">照片目录</div>
+      ${['▾ NAS-Photolib','　▸ 2026','　▸ 2025','　▸ 商业拍摄','　▸ 人像','　  本地 D:\\Photos'].map((x,i)=>
+        `<div class="nav-i ${i===0?'on':''}" style="padding-left:${i>0?22:12}px"><span class="ico">${i===0?'▾':'▸'}</span>${x.replace(/[▾▸]\s?/,'')}</div>`).join('')}
+    </div>
+    <div class="sect"><div class="sect-t">标签</div>
+      ${[['电影感','#ff9f43'],['胶片','#5ac47d'],['冷','#4c9aff'],['高对比','#ff5c8a'],['人像','#b57bff']]
+        .map(([n,c])=>`<div class="nav-i"><span class="tag-i" style="background:${c}"></span>${n}</div>`).join('')}
+    </div>
+    <div class="sect"><div class="sect-t">分组</div>
+      ${['常用','2026 收藏','待整理'].map((x,i)=>
+        `<div class="nav-i ${i===2?'on':''}"><span class="ico">▤</span>${x}<span class="cnt">${[7,52,11][i]}</span></div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function listPanel(title, count){
+  return `<div class="col panel" style="width:296px;flex:none">
+    <div class="lst-h"><b>${title}</b><span class="sp">${count}</span></div>
+    ${LUTS.map((l,i)=>lutRow(l,i===0)).join('')}
+  </div>`;
+}
+
+function toolbar(){
+  return `<div class="bar">
+    <span style="font-weight:600">Teal & Orange v3</span>
+    <span class="chip on">电影感</span>
+    <span class="chip">暖</span>
+    <span style="width:1px;height:16px;background:var(--line)"></span>
+    <span class="sl">强度 <span class="track"><span class="fill" style="width:78%"></span><span class="knob" style="left:74%"></span></span> <b style="color:var(--text)">78%</b></span>
+    <span class="sl">背景 <span class="chip on">中灰</span><span class="chip">黑</span><span class="chip">白</span></span>
+    <span style="flex:1"></span>
+    <span class="btn on">◧ Before / After</span>
+    <span class="btn">⇅ 排序</span>
+    <span class="btn pri">导出</span>
+  </div>`;
+}
+
+function stage(){
+  return `<div class="stage">
+    <div class="shot">
+      <div class="side l" style="background-image:${PHOTO}"></div>
+      <div class="side r" style="background-image:${PHOTO};filter:hue-rotate(-18deg) saturate(1.35) contrast(1.12)"></div>
+      <div class="sl-div"></div>
+      <div class="sl-h" style="left:10px">原图</div>
+      <div class="sl-h" style="right:10px">Teal &amp; Orange v3 · 78%</div>
+      <div class="badge">DSC_2481.jpg · 6000×4000</div>
+    </div>
+  </div>`;
+}
+
+function grid(cols, h){
+  return `<div class="grid" style="grid-template-columns:repeat(${cols},1fr)">
+    ${LUTS.map((l,i)=>lutCell(l,h)).join('')}
+  </div>`;
+}
+
+function status(){
+  return `<div class="statusbar">
+    <span>已索引 12,481 张照片 · 137 个 LUT</span>
+    <span>扫描 NAS-Photolib/2026 …</span>
+    <span class="prog"><i></i></span>
+    <span>62%</span>
+    <span style="margin-left:auto">导出队列 0</span>
+  </div>`;
+}
+
+/* ---------- 方案 A ---------- */
+const A = `<div class="mock">
+  ${nav()}
+  ${listPanel('LUT · 电影感', '18 个')}
+  <div class="col" style="flex:1;min-width:0">
+    ${toolbar()}
+    ${stage()}
+    ${grid(6,104)}
+  </div>
+</div>`;
+
+/* ---------- 方案 B ---------- */
+const B = `<div class="mock" style="flex-direction:column">
+  <div class="col" style="flex:1;min-height:0;flex-direction:row">
+    ${nav()}
+    <div class="col" style="flex:1;min-width:0">
+      ${toolbar()}
+      ${stage()}
+    </div>
+  </div>
+  <div class="strip">
+    ${LUTS.map((l,i)=>`<div class="strip-i ${l.s?'on':''}" style="background-image:${PHOTO};filter:${l.f}"><div class="strip-n">${l.n}</div></div>`).join('')}
+  </div>
+  ${status()}
+</div>`;
+
+/* ---------- 方案 C ---------- */
+const C = `<div class="mock" style="flex-direction:column">
+  <div class="bar" style="height:44px">
+    <b style="font-size:13px">LUTelier</b>
+    <span class="chip on">LUT 浏览</span>
+    <span class="chip">相片浏览</span>
+    <span style="width:1px;height:16px;background:var(--line)"></span>
+    <span style="color:var(--dim)">NAS-Photolib / 2026 / 旅行</span>
+    <span style="flex:1"></span>
+    <span class="sl">强度 <span class="track"><span class="fill" style="width:78%"></span><span class="knob" style="left:74%"></span></span> 78%</span>
+    <span class="btn on">◧ 对比</span>
+    <span class="btn pri">导出</span>
+  </div>
+  <div class="stage" style="flex:1">
+    <div class="shot" style="width:900px">
+      <div class="side l" style="background-image:${PHOTO}"></div>
+      <div class="side r" style="background-image:${PHOTO};filter:hue-rotate(-18deg) saturate(1.35) contrast(1.12)"></div>
+      <div class="sl-div"></div>
+      <div class="sl-h" style="left:10px">原图</div>
+      <div class="sl-h" style="right:10px">Teal &amp; Orange v3 · 78%</div>
+    </div>
+  </div>
+  <div class="strip" style="height:150px">
+    ${LUTS.map((l,i)=>`<div class="strip-i ${l.s?'on':''}" style="width:112px;height:88px;background-image:${PHOTO};filter:${l.f}"><div class="strip-n">${l.n}</div></div>`).join('')}
+  </div>
+  ${status()}
+</div>`;
+
+document.getElementById('root').innerHTML = `
+  <div class="option">
+    <div class="opt-head"><span class="opt-tag">方案 A</span>
+      <span class="opt-name">经典三栏：导航 / 列表 / 预览</span>
+      <span class="opt-desc">LUT 列表是主角，占据独立一栏；主预览在中，网格在底部。与脑图的「文件夹树 + LUT列表 + 预览表格」最接近。</span></div>
+    ${A}
+    <div class="foot">✓ 所有功能都放得下，无歧义  ✗ 预览区被挤窄，网格单元偏小  ✗ 横向空间紧张</div>
+  </div>
+
+  <div class="option">
+    <div class="opt-head"><span class="opt-tag">方案 B</span>
+      <span class="opt-name">两栏 + 底部胶片条</span>
+      <span class="opt-desc">左目录树 + 右大预览，底部横向 LUT 条像 Lightroom 胶片条，左右方向键切换。</span></div>
+    ${B}
+    <div class="foot">✓ 预览最大，胶片条切换最快  ✗ LUT 列表无处安放（退回标签/搜索筛选）  ✗ 看不到 LUT 的元数据</div>
+  </div>
+
+  <div class="option">
+    <div class="opt-head"><span class="opt-tag">方案 C</span>
+      <span class="opt-name">单栏沉浸 + 顶部模式切换</span>
+      <span class="opt-desc">顶部切「LUT 浏览 / 相片浏览」，主体全给大图，底部胶片条承载候选 LUT。信息密度最高。</span></div>
+    ${C}
+    <div class="foot">✓ 大图最大，专注比选  ✗ 目录树被折叠成面包屑，找文件变慢  ✗ 元数据无处展示</div>
+  </div>
+`;
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+[
+  {
+    "js": "document.querySelector('.cell')?.click()",
+    "wait": 2500,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-compare.png"
+  },
+  {
+    "js": "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));",
+    "wait": 1200,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-after-close.png"
+  },
+  {
+    "js": "document.querySelectorAll('.seg-btn')[1]?.click()",
+    "wait": 2500,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-photo-mode.png"
+  }
+]

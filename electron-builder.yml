@@ -1,0 +1,29 @@
+appId: com.lutelier.app
+productName: LUTelier
+copyright: Copyright © 2026 Sun Rising
+directories:
+  output: release
+  buildResources: resources
+# 复用已下载的 Electron 运行时，避免打包时再次联网拉取
+electronDist: node_modules/electron/dist
+files:
+  - out/**/*
+  - resources/**/*
+  - package.json
+asarUnpack:
+  - '**/*.node'
+  - node_modules/better-sqlite3/**
+  - node_modules/sharp/**
+  - node_modules/@img/**
+win:
+  target:
+    - nsis
+    - portable
+  artifactName: ${productName}-${version}-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: LUTelier
+portable:
+  artifactName: ${productName}-${version}-portable.${ext}

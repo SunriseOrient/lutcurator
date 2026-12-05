@@ -1,0 +1,12 @@
+[
+  {
+    "js": "document.querySelector('.cell')?.click()",
+    "wait": 2200,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-compare.png"
+  },
+  {
+    "js": "(async () => { const before = document.querySelector('.m-head .title')?.textContent; const beforePos = document.querySelector('.nav .pos')?.textContent; const btns=[...document.querySelectorAll('.nav .btn')]; btns[1].click(); await new Promise(r=>setTimeout(r,1400)); const after = document.querySelector('.m-head .title')?.textContent; const afterPos = document.querySelector('.nav .pos')?.textContent; return JSON.stringify({before, beforePos, after, afterPos}); })()",
+    "wait": 800,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-nav.png"
+  }
+]

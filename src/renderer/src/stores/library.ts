@@ -1,0 +1,254 @@
+import { defineStore } from 'pinia'
+import type {
+  DirNode,
+  LutMeta,
+  LutSort,
+  PhotoMeta,
+  PhotoSort,
+  RootInfo,
+  Tag
+} from '@shared/types'
+
+interface TreeDirNode {
+  path: string
+  name: string
+  photoCount: number
+  hasChildren: boolean
+  expanded: boolean
+  loaded: boolean
+  children: TreeDirNode[]
+  photos: Array<{ id: number; name: string; path: string }>
+}
+
+export const useLibraryStore = defineStore('library', {
+  state: () => ({
+    roots: [] as RootInfo[],
+    luts: [] as LutMeta[],
+    tags: [] as Tag[],
+    photoRoots: [] as RootInfo[],
+    tree: [] as TreeDirNode[],
+    /** 当前选中的目录（照片浏览的网格范围） */
+    currentDir: '' as string,
+    /** 当前目录下的照片（相片浏览模式网格） */
+    photos: [] as PhotoMeta[],
+    photoSort: 'takenAt' as PhotoSort,
+    lutSort: 'name' as LutSort
+  }),
+
+  getters: {
+    lutRoots: (s) => s.roots.filter((r) => r.kind === 'lut'),
+    photoRootsList: (s) => s.roots.filter((r) => r.kind === 'photo'),
+    photoCount: (s) =>
+      s.roots.filter((r) => r.kind === 'photo').length,
+    tagById: (s) => (id: number) => s.tags.find((t) => t.id === id)
+  },
+
+  actions: {
+    async init(): Promise<void> {
+      await this.reloadRoots()
+      await Promise.all([this.reloadTags(), this.reloadLuts()])
+      const firstPhotoRoot = this.roots.find((r) => r.kind === 'photo')
+      if (firstPhotoRoot) await this.openFirstNonEmptyDir(firstPhotoRoot.path)
+    },
+
+    /**
+     * 打开第一个含照片的目录。
+     * 根目录本身可能只包含子目录（如 test/image/2026-06-02），
+     * 直接打开根目录会得到空网格，因此向下寻找第一层有照片的目录。
+     */
+    async openFirstNonEmptyDir(startPath: string, depth = 0): Promise<void> {
+      if (depth > 6) {
+        await this.openDir(startPath)
+        return
+      }
+      const res = await window.lutelier.dir.children(startPath)
+      if (!res.ok) {
+        await this.openDir(startPath)
+        return
+      }
+      if (res.data.photos.length > 0) {
+        await this.openDir(startPath)
+        return
+      }
+      const firstChild = res.data.dirs[0]
+      if (!firstChild) {
+        await this.openDir(startPath)
+        return
+      }
+      await this.openFirstNonEmptyDir(firstChild.path, depth + 1)
+    },
+
+    async reloadRoots(): Promise<void> {
+      const res = await window.lutelier.dir.list()
+      if (res.ok) this.roots = res.data
+    },
+
+    async reloadTags(): Promise<void> {
+      const res = await window.lutelier.tag.list()
+      if (res.ok) this.tags = res.data
+    },
+
+    async reloadLuts(): Promise<void> {
+      const res = await window.lutelier.lut.list({ sort: this.lutSort })
+      if (res.ok) this.luts = res.data
+    },
+
+    async addRoot(paths: string[], kind: 'photo' | 'lut'): Promise<void> {
+      const res = await window.lutelier.dir.add(paths, kind)
+      if (!res.ok) throw new Error(res.message)
+      await this.reloadRoots()
+      if (kind === 'lut') await this.reloadLuts()
+      else if (res.data[0]) await this.openDir(res.data[0].path)
+    },
+
+    async removeRoot(rootId: number): Promise<void> {
+      await window.lutelier.dir.remove(rootId)
+      await this.reloadRoots()
+      await this.reloadLuts()
+      this.tree = this.tree.filter((n) => !this.roots.some((r) => r.id === rootId && r.path === n.path))
+    },
+
+    async scanAll(): Promise<number[]> {
+      const ids = this.roots.map((r) => r.id)
+      if (ids.length === 0) return []
+      const res = await window.lutelier.dir.scan(ids)
+      if (!res.ok) throw new Error(res.message)
+      return [res.data.taskId]
+    },
+
+    /** 打开目录：刷新该目录下的照片列表 */
+    async openDir(dirPath: string): Promise<void> {
+      this.currentDir = dirPath
+      const res = await window.lutelier.photo.list({
+        dirPath,
+        recursive: false,
+        sort: this.photoSort
+      })
+      if (res.ok) this.photos = res.data
+    },
+
+    async refreshPhotos(): Promise<void> {
+      if (!this.currentDir) return
+      const res = await window.lutelier.photo.list({
+        dirPath: this.currentDir,
+        recursive: false,
+        sort: this.photoSort
+      })
+      if (res.ok) this.photos = res.data
+    },
+
+    async setPhotoSort(sort: PhotoSort): Promise<void> {
+      this.photoSort = sort
+      await this.refreshPhotos()
+    },
+
+    async setLutSort(sort: LutSort): Promise<void> {
+      this.lutSort = sort
+      await this.reloadLuts()
+    },
+
+    /** 拖拽自定义排序：把当前列表顺序写回数据库 */
+    async reorderLuts(orderedIds: number[]): Promise<void> {
+      await window.lutelier.lut.reorder(orderedIds)
+      this.lutSort = 'custom'
+      await this.reloadLuts()
+    },
+
+    /* ---- 目录树懒加载 ---- */
+
+    async loadRootDir(root: RootInfo): Promise<TreeDirNode> {
+      return {
+        path: root.path,
+        name: baseName(root.path),
+        photoCount: 0,
+        hasChildren: true,
+        expanded: false,
+        loaded: false,
+        children: [],
+        photos: []
+      }
+    },
+
+    async ensureLoaded(node: TreeDirNode): Promise<void> {
+      if (node.loaded) return
+      const res = await window.lutelier.dir.children(node.path)
+      if (!res.ok) return
+      node.children = res.data.dirs.map((d: DirNode) => ({
+        path: d.path,
+        name: d.name,
+        photoCount: d.photoCount,
+        hasChildren: d.hasChildren,
+        expanded: false,
+        loaded: false,
+        children: [],
+        photos: []
+      }))
+      node.photos = res.data.photos
+      node.loaded = true
+    },
+
+    async toggleDir(node: TreeDirNode): Promise<void> {
+      if (!node.expanded) {
+        await this.ensureLoaded(node)
+        node.expanded = true
+      } else {
+        node.expanded = false
+      }
+    },
+
+    async buildPhotoTree(): Promise<void> {
+      const roots = this.roots.filter((r) => r.kind === 'photo')
+      this.tree = await Promise.all(roots.map((r) => this.loadRootDir(r)))
+      await this.revealCurrent()
+    },
+
+    /** 展开目录树到 currentDir，让当前目录在左栏可见 */
+    async revealCurrent(): Promise<void> {
+      if (!this.currentDir) return
+      for (const root of this.tree) {
+        if (this.currentDir.startsWith(root.path)) {
+          await this.revealIn(root)
+        }
+      }
+    },
+
+    async revealIn(node: TreeDirNode): Promise<void> {
+      if (!this.currentDir.startsWith(node.path)) return
+      await this.ensureLoaded(node)
+      node.expanded = true
+      const next = node.children.find((c) => this.currentDir.startsWith(c.path))
+      if (next) await this.revealIn(next)
+    },
+
+    /* ---- 标签 ---- */
+
+    async createTag(name: string): Promise<Tag | null> {
+      const res = await window.lutelier.tag.upsert(name)
+      if (!res.ok) return null
+      await this.reloadTags()
+      return res.data
+    },
+
+    async renameTag(id: number, name: string): Promise<void> {
+      await window.lutelier.tag.upsert(name, id)
+      await this.reloadTags()
+      await this.reloadLuts()
+    },
+
+    async removeTag(id: number): Promise<void> {
+      await window.lutelier.tag.remove(id)
+      await this.reloadTags()
+      await this.reloadLuts()
+    },
+
+    async setLutTags(lutId: number, tagIds: number[]): Promise<void> {
+      await window.lutelier.lut.setTags(lutId, tagIds)
+      await this.reloadLuts()
+    }
+  }
+})
+
+function baseName(p: string): string {
+  const parts = p.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] ?? p
+}

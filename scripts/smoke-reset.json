@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async () => { await window.lutelier.settings.set({ thumbDensity: 'medium' }); return JSON.stringify((await window.lutelier.settings.get()).data.thumbDensity); })()",
+    "wait": 600,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-reset.png"
+  }
+]

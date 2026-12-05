@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async () => { const chip = [...document.querySelectorAll('.tag-list .chip')].find(c => c.textContent.includes('电影感')); if (!chip) return 'chip not found'; chip.click(); await new Promise(r => setTimeout(r, 800)); return JSON.stringify({ lutItems: document.querySelectorAll('.lut-item').length, cells: document.querySelectorAll('.cell').length }); })()",
+    "wait": 1200,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-tagfiltered.png"
+  }
+]

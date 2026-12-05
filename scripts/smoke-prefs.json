@@ -1,0 +1,17 @@
+[
+  {
+    "js": "document.querySelector('button[title=\"首选项\"]')?.click()",
+    "wait": 1500,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-prefs.png"
+  },
+  {
+    "js": "(async () => { const t = await window.lutelier.tag.upsert('电影感'); const luts = (await window.lutelier.lut.list({})).data; const target = luts.slice(0, 3); for (const l of target) { await window.lutelier.lut.setTags(l.id, [...l.tagIds, t.data.id]); } return JSON.stringify({ tag: t.data, tagged: target.length }); })()",
+    "wait": 1200,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-tag-created.png"
+  },
+  {
+    "js": "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); location.reload();",
+    "wait": 14000,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-tag-filter.png"
+  }
+]

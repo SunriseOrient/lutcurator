@@ -1,0 +1,550 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useLibraryStore } from '../stores/library'
+import { usePreviewStore } from '../stores/preview'
+import { ensurePhoto, ensureLut, paintToCanvas, MODAL_TEXTURE_SIZE } from '../gl/engine'
+
+const emit = defineEmits<{ export: [] }>()
+
+const library = useLibraryStore()
+const preview = usePreviewStore()
+
+const lut = computed(() => preview.viewingLut)
+const photo = computed(() => preview.basePhoto)
+
+const canvasRef = ref<HTMLCanvasElement | null>(null)
+const stageRef = ref<HTMLDivElement | null>(null)
+const boxRef = ref<HTMLDivElement | null>(null)
+const loading = ref(true)
+const errorMsg = ref('')
+const newTag = ref('')
+const showTagInput = ref(false)
+
+let disposed = false
+let resizeObs: ResizeObserver | null = null
+
+const tagsOfLut = computed(() => {
+  const ids = lut.value?.tagIds ?? []
+  return library.tags.filter((t) => ids.includes(t.id))
+})
+const availableTags = computed(() => {
+  const ids = lut.value?.tagIds ?? []
+  return library.tags.filter((t) => !ids.includes(t.id))
+})
+
+const domainRange = computed(() => {
+  const l = lut.value
+  if (!l) return ''
+  const fmtCh = (min: number, max: number): string => `${trim(min)} → ${trim(max)}`
+  return l.domainMin.map((mn, i) => fmtCh(mn, l.domainMax[i])).join(' / ')
+})
+
+function trim(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(3)
+}
+
+const boxW = ref(1)
+const boxH = ref(1)
+
+/** 在舞台内按照片真实比例做 contain 布局，避免拉伸；分割线也随之对齐照片边界 */
+function layoutBox(): void {
+  const stage = stageRef.value
+  const p = photo.value
+  if (!stage) return
+  const rect = stage.getBoundingClientRect()
+  const stageAspect = rect.width / Math.max(1, rect.height)
+  const photoAspect = p && p.width && p.height ? p.width / p.height : 3 / 2
+
+  if (photoAspect > stageAspect) {
+    boxW.value = rect.width
+    boxH.value = rect.width / photoAspect
+  } else {
+    boxH.value = rect.height
+    boxW.value = rect.height * photoAspect
+  }
+}
+
+function canvasSize(): { w: number; h: number } {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  return {
+    w: Math.max(1, Math.round(boxW.value * dpr)),
+    h: Math.max(1, Math.round(boxH.value * dpr))
+  }
+}
+
+function draw(): boolean {
+  const canvas = canvasRef.value
+  if (!canvas || !photo.value || !lut.value) return false
+  const { w, h } = canvasSize()
+  return paintToCanvas(canvas, {
+    photoId: photo.value.id,
+    photoSize: MODAL_TEXTURE_SIZE,
+    lutId: lut.value.id,
+    intensity: preview.intensity,
+    split: preview.split,
+    width: w,
+    height: h
+  })
+}
+
+async function loadAndDraw(): Promise<void> {
+  if (!photo.value || !lut.value) return
+  loading.value = true
+  errorMsg.value = ''
+  layoutBox()
+  try {
+    const photoOk = await ensurePhoto(photo.value.id, MODAL_TEXTURE_SIZE)
+    if (!photoOk) throw new Error('无法加载照片')
+    const lutOk = await ensureLut(lut.value.id)
+    if (!lutOk) throw new Error('无法加载 LUT')
+    if (disposed) return
+    await nextTick()
+    draw()
+    loading.value = false
+  } catch (e) {
+    errorMsg.value = e instanceof Error ? e.message : String(e)
+    loading.value = false
+  }
+}
+
+/* 分割线拖动 */
+const dragging = ref(false)
+
+function onPointerDown(e: PointerEvent): void {
+  dragging.value = true
+  ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  updateSplit(e)
+}
+function onPointerMove(e: PointerEvent): void {
+  if (dragging.value) updateSplit(e)
+}
+function onPointerUp(): void {
+  dragging.value = false
+}
+function updateSplit(e: PointerEvent): void {
+  const box = boxRef.value
+  if (!box) return
+  const rect = box.getBoundingClientRect()
+  preview.setSplit((e.clientX - rect.left) / rect.width)
+  draw()
+}
+
+function onIntensity(v: number): void {
+  void preview.setIntensity(v)
+}
+
+async function toggleTag(tagId: number): Promise<void> {
+  if (!lut.value) return
+  const next = lut.value.tagIds.includes(tagId)
+    ? lut.value.tagIds.filter((t) => t !== tagId)
+    : [...lut.value.tagIds, tagId]
+  await library.setLutTags(lut.value.id, next)
+}
+
+async function addTag(): Promise<void> {
+  const name = newTag.value.trim()
+  newTag.value = ''
+  showTagInput.value = false
+  if (!name || !lut.value) return
+  const tag = await library.createTag(name)
+  if (tag) await toggleTag(tag.id)
+}
+
+function fmtPct(v: number): string {
+  return `${Math.round(v * 100)}%`
+}
+
+const positionText = computed(() => {
+  const i = preview.viewingIndex()
+  const total = preview.viewingTotal()
+  return i >= 0 ? `${i + 1} / ${total}` : ''
+})
+
+onMounted(async () => {
+  await nextTick()
+  await loadAndDraw()
+  if (stageRef.value) {
+    resizeObs = new ResizeObserver(() => {
+      layoutBox()
+      draw()
+    })
+    resizeObs.observe(stageRef.value)
+  }
+  window.addEventListener('keydown', onKey)
+})
+
+onUnmounted(() => {
+  disposed = true
+  resizeObs?.disconnect()
+  window.removeEventListener('keydown', onKey)
+})
+
+function onKey(e: KeyboardEvent): void {
+  const tag = (e.target as HTMLElement)?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return
+  if (e.key === '[') onIntensity(Math.max(0, preview.intensity - 0.05))
+  if (e.key === ']') onIntensity(Math.min(1, preview.intensity + 0.05))
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    preview.stepViewing(-1)
+  }
+  if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    preview.stepViewing(1)
+  }
+}
+
+watch(
+  () => [preview.viewingLutId, preview.basePhotoId],
+  async () => {
+    await nextTick()
+    await loadAndDraw()
+  }
+)
+
+// 强度变化（滑杆或快捷键）统一由这里触发重绘
+watch(
+  () => preview.intensity,
+  () => draw()
+)
+</script>
+
+<template>
+  <div class="overlay" @click.self="preview.closeCompare()">
+    <div class="modal">
+      <header class="head">
+        <span class="title">{{ lut?.name ?? '对比' }}</span>
+        <span v-if="lut" class="meta-inline mono">{{ lut.size }}³ · {{ lut.format }}</span>
+        <span class="spacer" />
+        <button class="btn ghost" @click="preview.closeCompare()">关闭</button>
+      </header>
+
+      <div class="body">
+        <div
+          ref="stageRef"
+          class="stage"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+        >
+          <div
+            ref="boxRef"
+            class="photo-box"
+            :style="{ width: boxW + 'px', height: boxH + 'px' }"
+          >
+            <canvas ref="canvasRef" class="canvas" />
+            <div class="split-line" :style="{ left: preview.split * 100 + '%' }">
+              <div class="handle" />
+            </div>
+            <div class="tag-label left">原图</div>
+            <div class="tag-label right">LUT 效果</div>
+          </div>
+          <div v-if="loading && !errorMsg" class="loading skeleton" />
+          <div v-if="errorMsg" class="error">{{ errorMsg }}</div>
+        </div>
+
+        <aside class="info">
+          <div class="field">
+            <div class="k">照片</div>
+            <div class="v">{{ photo?.name ?? '—' }}</div>
+          </div>
+          <div class="field">
+            <div class="k">强度</div>
+            <div class="row">
+              <span class="v">{{ fmtPct(preview.intensity) }}</span>
+              <input
+                class="slider"
+                type="range"
+                min="0"
+                max="100"
+                :value="Math.round(preview.intensity * 100)"
+                @input="onIntensity(Number(($event.target as HTMLInputElement).value) / 100)"
+              />
+            </div>
+          </div>
+          <div class="field">
+            <div class="k">网格尺寸</div>
+            <div class="v">{{ lut ? `${lut.size} × ${lut.size} × ${lut.size}` : '—' }}</div>
+          </div>
+          <div class="field">
+            <div class="k">格式 / 定义域</div>
+            <div class="v">
+              {{ lut ? `.${lut.format} · ${domainRange}` : '—' }}
+            </div>
+          </div>
+          <div class="field">
+            <div class="k">文件</div>
+            <div class="v mono ellipsis" :title="lut?.path">{{ lut?.fileName ?? '—' }}</div>
+          </div>
+
+          <div class="field">
+            <div class="k">标签</div>
+            <div class="chips">
+              <button
+                v-for="tag in tagsOfLut"
+                :key="tag.id"
+                class="chip on"
+                @click="toggleTag(tag.id)"
+              >
+                {{ tag.name }} ×
+              </button>
+              <button
+                v-for="tag in availableTags"
+                :key="tag.id"
+                class="chip"
+                @click="toggleTag(tag.id)"
+              >
+                {{ tag.name }}
+              </button>
+              <button v-if="!showTagInput" class="chip add" @click="showTagInput = true">
+                添加
+              </button>
+              <input
+                v-else
+                v-model="newTag"
+                class="tag-input"
+                placeholder="标签名"
+                @keydown.enter="addTag"
+                @keydown.esc="showTagInput = false"
+              />
+            </div>
+          </div>
+
+          <div v-if="lut?.status === 'invalid'" class="warn-box">解析失败：{{ lut.error }}</div>
+        </aside>
+      </div>
+
+      <footer class="foot">
+        <button class="btn primary" @click="emit('export')">导出</button>
+        <span class="spacer" />
+        <div class="nav">
+          <span class="pos">{{ positionText }}</span>
+          <button
+            class="btn"
+            :disabled="!preview.canStep(-1)"
+            @click="preview.stepViewing(-1)"
+          >
+            ‹ 上一张
+          </button>
+          <button
+            class="btn"
+            :disabled="!preview.canStep(1)"
+            @click="preview.stepViewing(1)"
+          >
+            下一张 ›
+          </button>
+        </div>
+      </footer>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 150;
+  backdrop-filter: blur(2px);
+}
+.modal {
+  width: min(1080px, 92vw);
+  height: min(720px, 88vh);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.head {
+  height: 42px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.title {
+  font-weight: 600;
+  font-size: 13px;
+}
+.meta-inline {
+  font-size: 11px;
+  color: var(--text-dim-2);
+}
+.spacer {
+  flex: 1;
+}
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.stage {
+  flex: 1;
+  position: relative;
+  background: #0b0b0e;
+  overflow: hidden;
+  cursor: ew-resize;
+  min-width: 0;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.photo-box {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+.canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.loading {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--danger);
+  font-size: 12px;
+  padding: 20px;
+  text-align: center;
+}
+.split-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+.handle {
+  position: absolute;
+  top: 50%;
+  left: -6px;
+  margin-top: -11px;
+  width: 13px;
+  height: 22px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.tag-label {
+  position: absolute;
+  top: 10px;
+  font-size: 10.5px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 3px;
+  pointer-events: none;
+}
+.tag-label.left {
+  left: 10px;
+}
+.tag-label.right {
+  right: 10px;
+}
+.info {
+  width: 250px;
+  flex: none;
+  border-left: 1px solid var(--line);
+  padding: 14px;
+  overflow-y: auto;
+  background: var(--panel-2);
+}
+.field {
+  margin-bottom: 13px;
+}
+.field .k {
+  font-size: 10.5px;
+  color: var(--text-dim-2);
+  margin-bottom: 4px;
+}
+.field .v {
+  font-size: 12px;
+  color: var(--text);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.slider {
+  flex: 1;
+  accent-color: var(--accent);
+}
+.ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.tag-input {
+  width: 90px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  outline: none;
+}
+.warn-box {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--danger);
+  border-radius: 5px;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+.foot {
+  height: 50px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.hint {
+  font-size: 11px;
+  color: var(--text-dim-2);
+}
+.foot .spacer {
+  flex: 1;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pos {
+  font-size: 11px;
+  color: var(--text-dim-2);
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+  text-align: right;
+}
+</style>

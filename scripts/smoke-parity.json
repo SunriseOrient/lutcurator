@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async () => { const roots = (await window.lutelier.dir.list()).data; const pr = roots.find(r => r.kind === 'photo'); const c1 = await window.lutelier.dir.children(pr.path); const dir = c1.data.dirs[0]; const kids = await window.lutelier.dir.children(dir.path); const photoId = kids.data.photos[0].id; const luts = (await window.lutelier.lut.list({})).data; const reports = []; for (const lut of luts.slice(0, 8)) { const r = await window.__lutelierParity(photoId, lut.id, 1, 256); reports.push({ lut: lut.name, max: r.maxDiff, mean: Number(r.meanDiff.toFixed(3)), over1: Number((r.overOneRatio * 100).toFixed(2)) }); } const worst = reports.reduce((a, b) => (b.max > a.max ? b : a), reports[0]); return JSON.stringify({ worst, count: reports.length, sample: reports.slice(0, 3) }); })()",
+    "wait": 3000,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-parity.png"
+  }
+]

@@ -1,0 +1,411 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useLibraryStore } from '../stores/library'
+import { usePreviewStore } from '../stores/preview'
+import { useSettingsStore } from '../stores/settings'
+import DirTreeNode from './DirTreeNode.vue'
+
+const library = useLibraryStore()
+const preview = usePreviewStore()
+const settings = useSettingsStore()
+
+/* ---- 照片目录 / LUT 两个分区的纵向拖拽 ---- */
+let paneDragging = false
+
+function startPaneDrag(e: PointerEvent): void {
+  paneDragging = true
+  ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  window.addEventListener('pointermove', onPaneDrag)
+  window.addEventListener('pointerup', endPaneDrag, { once: true })
+}
+
+function onPaneDrag(e: PointerEvent): void {
+  if (!paneDragging) return
+  const side = document.querySelector('.side') as HTMLElement | null
+  if (!side) return
+  const rect = side.getBoundingClientRect()
+  // 标签区固定高度约 190px，剩余空间按比例分配
+  const usable = Math.max(100, rect.height - 190)
+  const y = e.clientY - rect.top
+  settings.data.treePaneRatio = Math.min(0.8, Math.max(0.2, y / usable))
+}
+
+function endPaneDrag(): void {
+  paneDragging = false
+  window.removeEventListener('pointermove', onPaneDrag)
+  void settings.patch({ treePaneRatio: settings.data.treePaneRatio })
+}
+
+const newTag = ref('')
+const addingTag = ref(false)
+
+const lutsByDir = computed(() => {
+  const groups = new Map<string, typeof preview.filteredLuts>()
+  for (const lut of preview.filteredLuts) {
+    const key = lut.dirName || 'LUT 根目录'
+    const list = groups.get(key) ?? []
+    list.push(lut)
+    groups.set(key, list)
+  }
+  return Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0], 'zh'))
+})
+
+const lutRoots = computed(() => library.roots.filter((r) => r.kind === 'lut'))
+
+async function addPhotoRoot(): Promise<void> {
+  const res = await window.lutelier.dir.pick('photo')
+  if (!res.ok || res.data.length === 0) return
+  await library.addRoot(res.data, 'photo')
+  await library.buildPhotoTree()
+}
+
+async function addLutRoot(): Promise<void> {
+  const res = await window.lutelier.dir.pick('lut')
+  if (!res.ok || res.data.length === 0) return
+  await library.addRoot(res.data, 'lut')
+}
+
+async function removeRoot(id: number, kind: 'photo' | 'lut'): Promise<void> {
+  await library.removeRoot(id)
+  if (kind === 'photo') await library.buildPhotoTree()
+}
+
+/** 目录树节点 → 根目录 id（仅根节点返回，子目录返回 undefined） */
+function rootIdFor(path: string): number | undefined {
+  return library.roots.find((r) => r.kind === 'photo' && r.path === path)?.id
+}
+
+async function onRemoveRoot(rootId: number): Promise<void> {
+  await removeRoot(rootId, 'photo')
+}
+
+function selectLut(id: number): void {
+  void preview.setEffectiveLut(id)
+}
+
+/* ---- 拖拽排序 ---- */
+const dragId = ref<number | null>(null)
+
+function onDragStart(lutId: number, e: DragEvent): void {
+  dragId.value = lutId
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(lutId))
+  }
+}
+
+async function onDrop(targetId: number): Promise<void> {
+  const from = dragId.value
+  dragId.value = null
+  if (from == null || from === targetId) return
+
+  const ids = preview.filteredLuts.map((l) => l.id)
+  const fromIdx = ids.indexOf(from)
+  const toIdx = ids.indexOf(targetId)
+  if (fromIdx < 0 || toIdx < 0) return
+
+  ids.splice(fromIdx, 1)
+  ids.splice(toIdx, 0, from)
+  await library.reorderLuts(ids)
+}
+
+async function submitTag(): Promise<void> {
+  const name = newTag.value.trim()
+  newTag.value = ''
+  addingTag.value = false
+  if (!name) return
+  const tag = await library.createTag(name)
+  if (tag) preview.toggleTag(tag.id)
+}
+</script>
+
+<template>
+  <aside class="side">
+    <!-- 照片目录 -->
+    <section class="pane tree-pane" :style="{ flex: `${settings.data.treePaneRatio} 1 0` }">
+      <div class="pane-head">
+        <span>照片目录</span>
+        <button class="mini" title="添加照片目录" @click="addPhotoRoot">+</button>
+      </div>
+      <div class="pane-body">
+        <DirTreeNode
+          v-for="node in library.tree"
+          :key="node.path"
+          :node="node"
+          :depth="0"
+          :root-id="rootIdFor(node.path)"
+          @remove="onRemoveRoot"
+        />
+        <div v-if="library.tree.length === 0" class="empty-hint">尚未添加照片目录</div>
+      </div>
+    </section>
+
+    <div class="resizer-h" title="拖动调整两个分区高度" @pointerdown="startPaneDrag" />
+
+    <!-- LUT 列表 -->
+    <section
+      class="pane lut-pane"
+      :style="{ flex: `${1 - settings.data.treePaneRatio} 1 0` }"
+    >
+      <div class="pane-head">
+        <span>LUT</span>
+        <span class="count">{{ preview.filteredLuts.length }}</span>
+        <button class="mini" title="添加 LUT 目录" @click="addLutRoot">+</button>
+      </div>
+      <div class="pane-body">
+        <template v-for="[dirName, list] in lutsByDir" :key="dirName">
+          <div class="group-head">{{ dirName }}</div>
+          <button
+            v-for="lut in list"
+            :key="lut.id"
+            class="lut-item"
+            :class="{ on: preview.effectiveLutId === lut.id, bad: lut.status !== 'valid' }"
+            :title="lut.status === 'invalid' ? lut.error : lut.path"
+            draggable="true"
+            @click="selectLut(lut.id)"
+            @dragstart="onDragStart(lut.id, $event)"
+            @dragover.prevent
+            @drop.prevent="onDrop(lut.id)"
+          >
+            <span class="dot" />
+            <span class="name">{{ lut.name }}</span>
+            <span v-if="lut.format === '3dl'" class="badge">3dl</span>
+            <span v-if="lut.status === 'missing'" class="badge warn">失效</span>
+            <span v-if="lut.status === 'invalid'" class="badge warn">错误</span>
+          </button>
+        </template>
+        <div v-if="preview.filteredLuts.length === 0" class="empty-hint">
+          {{ lutRoots.length === 0 ? '尚未添加 LUT 目录' : '没有匹配的 LUT' }}
+        </div>
+      </div>
+    </section>
+
+    <!-- 标签 -->
+    <section class="pane tag-pane">
+      <div class="pane-head">
+        <span>标签</span>
+        <button class="mini" title="新建标签" @click="addingTag = !addingTag">+</button>
+      </div>
+      <div class="pane-body">
+        <div v-if="addingTag" class="tag-new">
+          <input
+            v-model="newTag"
+            placeholder="新标签名"
+            @keydown.enter="submitTag"
+            @keydown.esc="addingTag = false"
+          />
+        </div>
+        <div class="tag-list">
+          <button
+            v-for="tag in library.tags"
+            :key="tag.id"
+            class="chip"
+            :class="{ on: preview.activeTagIds.includes(tag.id) }"
+            @click="preview.toggleTag(tag.id)"
+          >
+            {{ tag.name }}
+          </button>
+          <button
+            v-if="preview.activeTagIds.length > 0"
+            class="chip add"
+            @click="preview.clearTags()"
+          >
+            清除筛选
+          </button>
+        </div>
+        <div v-if="library.tags.length === 0" class="empty-hint">尚未创建标签</div>
+      </div>
+    </section>
+  </aside>
+</template>
+
+<style scoped>
+.side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.resizer-h {
+  height: 5px;
+  flex: none;
+  cursor: row-resize;
+  position: relative;
+  background: var(--panel);
+}
+.resizer-h::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 1px;
+  background: var(--line);
+  transition: background 0.12s;
+}
+.resizer-h:hover::after,
+.resizer-h:active::after {
+  background: var(--accent);
+  height: 2px;
+  top: 1.5px;
+}
+.tag-pane {
+  flex: 0 0 auto;
+  max-height: 190px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim-2);
+  font-weight: 600;
+  flex: none;
+}
+.pane-head .count {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--text-dim-2);
+}
+.mini {
+  margin-left: auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1;
+}
+.pane-head .count + .mini {
+  margin-left: 0;
+}
+.mini:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.pane-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 6px 8px;
+  min-height: 0;
+}
+
+.group-head {
+  padding: 8px 10px 3px;
+  font-size: 10.5px;
+  color: var(--text-dim-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lut-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.lut-item:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.lut-item.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.lut-item.bad {
+  opacity: 0.6;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+  flex: none;
+}
+.name {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.badge {
+  font-size: 9.5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 4px;
+  color: var(--text-dim-2);
+}
+.badge.warn {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 4px 6px;
+}
+.tag-new {
+  padding: 4px 6px;
+}
+.tag-new input {
+  width: 100%;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  outline: none;
+}
+.tag-new input:focus {
+  border-color: var(--accent);
+}
+
+.empty-hint {
+  padding: 8px 12px;
+  font-size: 11.5px;
+  color: var(--text-dim-2);
+}
+.root-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px 2px;
+}
+.mini-text {
+  font-size: 10.5px;
+  color: var(--text-dim-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.mini-text:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+</style>

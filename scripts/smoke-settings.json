@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async () => JSON.stringify((await window.lutelier.settings.get()).data))()",
+    "wait": 500,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-settings.png"
+  }
+]

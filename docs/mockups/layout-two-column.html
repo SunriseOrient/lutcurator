@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>LUTelier v1 — 两栏布局（骨架图）</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#ececec;color:#3a3a3a;padding:26px;
+       font:12.5px/1.55 "Microsoft YaHei","PingFang SC","Segoe UI",sans-serif}
+  h1{font-size:18px;font-weight:600;color:#222;margin-bottom:4px}
+  .sub{color:#777;font-size:12px;margin-bottom:24px}
+  .panel-wrap{margin-bottom:30px}
+  .cap{display:flex;align-items:baseline;gap:9px;margin-bottom:8px}
+  .cap .n{background:#444;color:#fff;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:600}
+  .cap .t{font-size:14px;font-weight:600;color:#222}
+  .cap .d{color:#888;font-size:11.5px}
+
+  /* ---- 外壳 ---- */
+  .app{width:1240px;height:620px;background:#fff;border:1.5px solid #b8b8b8;
+       border-radius:6px;overflow:hidden;display:flex;flex-direction:column;
+       box-shadow:0 6px 24px rgba(0,0,0,.10)}
+  .titlebar{height:38px;border-bottom:1.5px solid #d5d5d5;display:flex;align-items:center;
+            gap:12px;padding:0 12px;background:#fafafa;flex:none}
+  .logo{font-weight:700;color:#222;letter-spacing:.02em}
+  .seg{display:flex;border:1.5px solid #c4c4c4;border-radius:4px;overflow:hidden}
+  .seg span{padding:3px 12px;font-size:11.5px;color:#777;border-right:1.5px solid #d5d5d5}
+  .seg span:last-child{border-right:none}
+  .seg span.on{background:#4a4a4a;color:#fff;font-weight:600}
+  .tb-sp{flex:1}
+  .ghost{border:1.5px solid #c4c4c4;border-radius:4px;padding:3px 10px;font-size:11.5px;
+        color:#666;background:#fff}
+  .ghost.dark{background:#4a4a4a;border-color:#4a4a4a;color:#fff;font-weight:600}
+  .ghost.plain{border-color:transparent;background:none;color:#888;padding-left:0}
+
+  .body{flex:1;display:flex;min-height:0}
+  .side{width:226px;border-right:1.5px solid #d5d5d5;background:#fbfbfb;flex:none;
+        display:flex;flex-direction:column;overflow:hidden}
+  .sect{padding:6px 0 2px}
+  .sect-t{font-size:10px;letter-spacing:.1em;color:#999;padding:5px 12px 4px;font-weight:600}
+  .row{display:flex;align-items:center;gap:7px;padding:5px 12px;color:#666;font-size:11.5px}
+  .row.on{background:#e6e6e6;color:#222;font-weight:600}
+  .scroll{overflow-y:auto;flex:1 1 auto;min-height:0}
+  .listbox{overflow-y:auto;flex:1 1 auto;min-height:0}
+  .li{display:flex;gap:8px;align-items:center;padding:4px 12px;font-size:11.5px;color:#666;
+      white-space:nowrap;overflow:hidden}
+  .li.on{background:#e6e6e6;color:#222;font-weight:600}
+  .li .th{width:26px;height:26px;border-radius:3px;flex:none;
+          background:repeating-linear-gradient(45deg,#e8e8e8 0 5px,#f2f2f2 5px 10px)}
+  .tw{width:9px;height:9px;flex:none;border:1.5px solid #bdbdbd;border-radius:2px}
+  .row.on .tw{background:#4a4a4a;border-color:#4a4a4a}
+  .caret{width:10px;flex:none;color:#999;font-size:9px}
+  .side-foot{margin-top:auto;border-top:1.5px solid #e2e2e2;padding:8px 12px;color:#aaa;
+             font-size:11px}
+
+  .main{flex:1;display:flex;flex-direction:column;min-width:0;background:#fff}
+  .subbar{height:34px;border-bottom:1.5px solid #e2e2e2;display:flex;align-items:center;
+          gap:12px;padding:0 12px;flex:none;background:#fdfdfd;color:#666;font-size:11.5px}
+  .subbar .obj{color:#333;font-weight:600}
+  .gridwrap{flex:1;padding:14px;overflow:hidden;display:grid;
+            grid-template-columns:repeat(5,1fr);grid-auto-rows:190px;gap:12px;
+            align-content:start}
+  .cell{border:1.5px solid #d0d0d0;border-radius:5px;overflow:hidden;display:flex;
+        flex-direction:column;background:#fff;position:relative}
+  .cell.sel{border-color:#4a4a4a;border-width:2px}
+  .ph{flex:1;background:repeating-linear-gradient(45deg,#ededed 0 7px,#f6f6f6 7px 14px);
+      border-bottom:1.5px solid #e0e0e0;position:relative}
+  .ph .badge{position:absolute;top:5px;right:5px;background:#fff;border:1.5px solid #c4c4c4;
+              border-radius:3px;padding:0 5px;font-size:10px;color:#888;line-height:14px}
+  .cap-t{padding:7px 8px;display:flex;align-items:center;gap:7px;font-size:11.5px;color:#444}
+  .cap-t .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dotmark{width:7px;height:7px;border-radius:50%;background:#cfcfcf;flex:none}
+  .cell.sel .dotmark{background:#4a4a4a}
+  .star{color:#8a8a8a;font-size:11px;margin-left:auto;flex:none}
+
+  .statusbar{height:26px;border-top:1.5px solid #d5d5d5;background:#fafafa;display:flex;
+             align-items:center;gap:14px;padding:0 12px;flex:none;color:#999;font-size:11px}
+  .pbar{width:120px;height:5px;border:1.5px solid #d0d0d0;border-radius:3px;overflow:hidden}
+  .pbar i{display:block;height:100%;width:58%;background:#b4b4b4}
+
+  /* ---- 弹窗 ---- */
+  .stage{width:1240px;height:620px;border:1.5px solid #b8b8b8;border-radius:6px;
+         overflow:hidden;position:relative;background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.10)}
+  .dim{position:absolute;inset:0;background:rgba(120,120,120,.42);z-index:1}
+  .ghostapp{position:absolute;inset:0;display:flex;z-index:0}
+  .gs{width:226px;border-right:1.5px solid #d5d5d5;background:#fbfbfb;padding:12px}
+  .gs div{height:9px;background:#e6e6e6;border-radius:3px;margin-bottom:9px}
+  .gg{flex:1;padding:14px;display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .gg div{background:#eaeaea;border-radius:5px;border:1.5px solid #dcdcdc}
+
+  .modal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+         width:880px;background:#fff;border:1.5px solid #8f8f8f;border-radius:7px;
+         box-shadow:0 18px 50px rgba(0,0,0,.28);overflow:hidden;z-index:2}
+  .modal.sm{width:540px}
+  .m-head{height:40px;border-bottom:1.5px solid #dcdcdc;display:flex;align-items:center;
+          gap:12px;padding:0 14px;background:#fafafa}
+  .m-head b{font-size:13.5px;color:#222}
+  .m-body{padding:14px;display:flex;gap:14px}
+  .cmp{flex:1;display:flex;border:1.5px solid #c9c9c9;border-radius:5px;overflow:hidden;
+       height:320px;position:relative}
+  .half{flex:1;display:flex;flex-direction:column}
+  .half + .half{border-left:1.5px solid #c9c9c9}
+  .hph{flex:1;background:repeating-linear-gradient(45deg,#ededed 0 7px,#f6f6f6 7px 14px);
+       position:relative}
+  .hph .lab{position:absolute;top:6px;left:6px;background:#fff;border:1.5px solid #c4c4c4;
+            border-radius:3px;padding:1px 6px;font-size:10.5px;color:#666}
+  .handle{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#6f6f6f}
+  .handle::after{content:'';position:absolute;left:-5px;top:50%;margin-top:-9px;width:10px;
+                 height:18px;border-radius:5px;background:#6f6f6f}
+  .side-info{width:230px;border:1.5px solid #e0e0e0;border-radius:5px;padding:12px;
+             background:#fcfcfc;flex:none}
+  .fld{margin-bottom:12px}
+  .fld .k{font-size:10.5px;color:#999;margin-bottom:5px}
+  .fld .v{font-size:12px;color:#333}
+  .slider{margin-top:6px;height:4px;background:#e0e0e0;border-radius:2px;position:relative}
+  .slider i{position:absolute;left:0;top:0;bottom:0;width:78%;background:#9a9a9a;border-radius:2px}
+  .slider b{position:absolute;left:calc(78% - 6px);top:-5px;width:13px;height:13px;
+            border-radius:50%;background:#fff;border:2px solid #6f6f6f}
+  .chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+  .chip{border:1.5px solid #cfcfcf;border-radius:3px;padding:2px 8px;font-size:10.5px;color:#777;
+        background:#fff}
+  .chip.add{color:#999;border-style:dashed}
+  .m-foot{border-top:1.5px solid #dcdcdc;padding:10px 14px;display:flex;align-items:center;
+          gap:9px;background:#fafafa}
+
+  /* ---- 导出对话框 ---- */
+  .frow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed #e4e4e4}
+  .frow:last-child{border-bottom:none}
+  .frow .k{width:76px;color:#888;font-size:11.5px;flex:none}
+  .frow .v{flex:1}
+  .mono{font-family:Consolas,monospace;font-size:11.5px;color:#555}
+  .radio{display:flex;align-items:center;gap:7px;color:#555;font-size:12px;margin:6px 0}
+  .rd{width:12px;height:12px;border:1.5px solid #b4b4b4;border-radius:50%;flex:none}
+  .radio.on .rd{border-color:#4a4a4a;border-width:4px}
+  .radio.on{color:#222;font-weight:600}
+  .summary{margin-top:12px;padding:9px 10px;background:#f4f4f4;border:1px solid #e2e2e2;
+           border-radius:4px;color:#666;font-size:11.5px}
+  .advbox{margin-top:12px;border:1px dashed #cfcfcf;border-radius:5px;padding:10px 11px;
+          background:#fbfbfb}
+  .adv-t{font-size:11px;color:#999;margin-bottom:8px}
+  .fld2{display:flex;align-items:center;gap:9px;margin-bottom:8px;font-size:11.5px;color:#666}
+  .fld2 .k{width:64px;color:#999;flex:none}
+  .inp{border:1.5px solid #cfcfcf;border-radius:4px;padding:3px 9px;color:#555;background:#fff;
+       font-size:11.5px;white-space:nowrap}
+  .chk{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#666;margin-bottom:7px}
+  .cb{width:12px;height:12px;border:1.5px solid #b4b4b4;border-radius:2px;flex:none}
+  .cb.on{background:#4a4a4a;border-color:#4a4a4a;position:relative}
+  .cb.on::after{content:'';position:absolute;left:2.5px;top:0px;width:4px;height:7px;
+                 border:solid #fff;border-width:0 1.5px 1.5px 0;transform:rotate(42deg)}
+  .track{width:120px;height:4px;background:#e0e0e0;border-radius:2px;position:relative;
+         display:inline-block}
+  .fill{position:absolute;left:0;top:0;bottom:0;background:#9a9a9a;border-radius:2px}
+  .knob{position:absolute;top:-4px;width:12px;height:12px;border-radius:50%;background:#fff;
+        box-shadow:0 1px 3px rgba(0,0,0,.4)}
+
+  /* ---- 空状态 ---- */
+  .welcome{width:1240px;height:620px;background:#fff;border:1.5px solid #b8b8b8;border-radius:6px;
+           overflow:hidden;display:flex;box-shadow:0 6px 24px rgba(0,0,0,.10)}
+  .w-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+          padding:40px}
+  .w-box{width:580px}
+  .w-logo{font-size:22px;font-weight:700;color:#222;margin-bottom:6px}
+  .w-lead{color:#888;font-size:12.5px;margin-bottom:22px}
+  .step{display:flex;gap:14px;padding:14px 0;border-bottom:1px dashed #e2e2e2}
+  .step-n{width:24px;height:24px;border-radius:50%;border:1.5px solid #b4b4b4;color:#b4b4b4;
+          display:flex;align-items:center;justify-content:center;font-size:11.5px;flex:none}
+  .step.done .step-n{background:#4a4a4a;border-color:#4a4a4a;color:#fff}
+  .step-t{font-size:13px;color:#333;font-weight:600;margin-bottom:3px}
+  .step-d{color:#999;font-size:11.5px;margin-bottom:9px}
+  .pathrow{display:flex;align-items:center;gap:8px}
+  .pathrow .p{border:1.5px solid #cfcfcf;border-radius:4px;padding:4px 10px;background:#fafafa;
+              font-family:Consolas,monospace;font-size:11.5px;color:#555}
+  .w-foot{margin-top:26px;display:flex;align-items:center;gap:12px}
+</style>
+</head>
+<body>
+
+<h1>LUTelier v1 —— 两栏布局（骨架图）</h1>
+<div class="sub">左侧导航栏 · 右侧预览网格 · 点击网格单元弹出对比弹窗</div>
+
+<div class="panel-wrap">
+  <div class="cap"><span class="n">图 1</span><span class="t">主界面 · LUT 浏览模式</span>
+    <span class="d">右侧网格 = 同一张照片 × 多个 LUT，每单元独立应用一个 LUT</span></div>
+  <div class="app">
+    <div class="titlebar">
+      <span class="logo">LUTelier</span>
+      <div class="seg"><span class="on">LUT 浏览</span><span>相片浏览</span></div>
+      <span class="tb-sp"></span>
+      <span class="ghost">导出</span>
+    </div>
+    <div class="body">
+      <div class="side">
+        <div class="sect" style="display:flex;flex-direction:column;flex:1.3;min-height:0">
+          <div class="sect-t">照片目录</div>
+          <div class="scroll">
+            <div class="row"><span class="caret">▼</span>NAS-Photolib</div>
+            <div class="row" style="padding-left:24px"><span class="caret">▼</span>2026</div>
+            <div class="row" style="padding-left:38px"><span class="caret">▼</span>旅行</div>
+            <div class="row on" style="padding-left:52px">DSC_2481.jpg</div>
+            <div class="row" style="padding-left:52px">DSC_2482.jpg</div>
+            <div class="row" style="padding-left:52px">DSC_2487.jpg</div>
+            <div class="row" style="padding-left:38px"><span class="caret">▶</span>人像</div>
+            <div class="row" style="padding-left:24px"><span class="caret">▶</span>2025</div>
+            <div class="row"><span class="caret">▶</span>本地 D:\Photos</div>
+          </div>
+        </div>
+        <div class="sect" style="display:flex;flex-direction:column;flex:1;min-height:0;
+                    border-top:1.5px solid #e2e2e2">
+          <div class="sect-t">LUT</div>
+          <div class="listbox">
+            <div class="li on"><span class="th"></span>Teal &amp; Orange v3</div>
+            <div class="li"><span class="th"></span>Kodak Portra 400</div>
+            <div class="li"><span class="th"></span>Bleach Bypass</div>
+            <div class="li"><span class="th"></span>VHS Dream 1994</div>
+            <div class="li"><span class="th"></span>Bleached Cyan</div>
+            <div class="li"><span class="th"></span>Sunset Fade</div>
+            <div class="li"><span class="th"></span>Cine Noir</div>
+            <div class="li"><span class="th"></span>Muted Olive</div>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="sect-t">标签</div>
+          <div class="row"><span class="tw"></span>电影感</div>
+          <div class="row"><span class="tw"></span>胶片</div>
+          <div class="row"><span class="tw"></span>高对比</div>
+          <div class="row"><span class="tw"></span>人像</div>
+        </div>
+      </div>
+      <div class="main">
+        <div class="subbar">
+          <span class="obj">DSC_2481.jpg</span>
+          <span class="tb-sp"></span>
+          <span class="ghost plain">排序：名称</span>
+          <span class="ghost plain">缩略图：标准</span>
+        </div>
+        <div class="gridwrap">
+          <div class="cell sel"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Teal &amp; Orange v3</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Kodak Portra 400</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Bleach Bypass</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">VHS Dream 1994</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Bleached Cyan</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Sunset Fade</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Cine Noir</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Muted Olive</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Warm Fade 80s</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">Teal Shadows</span></div></div>
+        </div>
+        <div class="statusbar">
+          <span>12,481 张照片 · 137 个 LUT</span>
+          <span>扫描 2026</span>
+          <span class="pbar"><i></i></span>
+          <span>58%</span>
+          <span class="tb-sp"></span>
+          <span>导出队列 0</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel-wrap">
+  <div class="cap"><span class="n">图 2</span><span class="t">点击网格单元 → 弹出对比弹窗</span>
+    <span class="d">模态；对比 = 原图 vs LUT 效果；强度与元数据、导出入口都在这里</span></div>
+  <div class="stage">
+    <div class="ghostapp">
+      <div class="gs"><div></div><div style="width:70%"></div><div></div><div></div></div>
+      <div class="gg"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+    </div>
+    <div class="dim"></div>
+    <div class="modal">
+      <div class="m-head"><b>Teal &amp; Orange v3</b></div>
+      <div class="m-body">
+        <div class="cmp">
+          <div class="half"><div class="hph"><span class="lab">原图</span></div></div>
+          <div class="half"><div class="hph"><span class="lab" style="left:auto;right:6px">LUT 效果</span></div></div>
+          <div class="handle"></div>
+        </div>
+        <div class="side-info">
+          <div class="fld"><div class="k">照片</div><div class="v">DSC_2481.jpg</div></div>
+          <div class="fld"><div class="k">强度</div>
+            <div class="slider"><i></i><b></b></div>
+            <div class="v" style="margin-top:5px">78%</div>
+          </div>
+          <div class="fld"><div class="k">网格尺寸</div><div class="v">33 × 33 × 33</div></div>
+          <div class="fld"><div class="k">格式 / 定义域</div><div class="v">.cube · 0.0 – 1.0</div></div>
+          <div class="fld"><div class="k">文件</div><div class="v">Teal &amp; Orange v3.cube</div></div>
+          <div class="fld"><div class="k">标签</div>
+            <div class="chips"><span class="chip">电影感</span><span class="chip">暖</span><span class="chip add">添加</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="m-foot">
+        <span class="ghost dark">导出</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel-wrap">
+  <div class="cap"><span class="n">图 3</span><span class="t">主界面 · 相片浏览模式</span>
+    <span class="d">右侧网格 = 同一个 LUT × 多张照片；结构与图 1 完全一致，只换数据</span></div>
+  <div class="app">
+    <div class="titlebar">
+      <span class="logo">LUTelier</span>
+      <div class="seg"><span>LUT 浏览</span><span class="on">相片浏览</span></div>
+      <span class="tb-sp"></span>
+      <span class="ghost">导出</span>
+    </div>
+    <div class="body">
+      <div class="side">
+        <div class="sect" style="display:flex;flex-direction:column;flex:1.3;min-height:0">
+          <div class="sect-t">照片目录</div>
+          <div class="scroll">
+            <div class="row"><span class="caret">▼</span>NAS-Photolib</div>
+            <div class="row" style="padding-left:24px"><span class="caret">▼</span>2026</div>
+            <div class="row on" style="padding-left:38px">旅行</div>
+            <div class="row" style="padding-left:38px"><span class="caret">▶</span>商业拍摄</div>
+            <div class="row" style="padding-left:38px"><span class="caret">▶</span>人像</div>
+            <div class="row" style="padding-left:24px"><span class="caret">▶</span>2025</div>
+            <div class="row"><span class="caret">▶</span>本地 D:\Photos</div>
+          </div>
+        </div>
+        <div class="sect" style="display:flex;flex-direction:column;flex:1;min-height:0;
+                    border-top:1.5px solid #e2e2e2">
+          <div class="sect-t">LUT</div>
+          <div class="listbox">
+            <div class="li on"><span class="th"></span>Teal &amp; Orange v3</div>
+            <div class="li"><span class="th"></span>Kodak Portra 400</div>
+            <div class="li"><span class="th"></span>Bleach Bypass</div>
+            <div class="li"><span class="th"></span>VHS Dream 1994</div>
+            <div class="li"><span class="th"></span>Bleached Cyan</div>
+            <div class="li"><span class="th"></span>Sunset Fade</div>
+            <div class="li"><span class="th"></span>Cine Noir</div>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="sect-t">标签</div>
+          <div class="row"><span class="tw"></span>电影感</div>
+          <div class="row"><span class="tw"></span>胶片</div>
+          <div class="row"><span class="tw"></span>高对比</div>
+        </div>
+        <div class="side-foot">强度 78%</div>
+      </div>
+      <div class="main">
+        <div class="subbar">
+          <span class="obj">Teal &amp; Orange v3</span>
+          <span class="tb-sp"></span>
+          <span class="ghost plain">排序：拍摄时间</span>
+          <span class="ghost plain">多选</span>
+        </div>
+        <div class="gridwrap">
+          <div class="cell sel"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2481.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2482.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2487.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2491.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2503.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2510.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2524.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2533.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2540.jpg</span></div></div>
+          <div class="cell"><div class="ph"></div>
+            <div class="cap-t"><span class="dotmark"></span><span class="nm">DSC_2555.jpg</span></div></div>
+        </div>
+        <div class="statusbar">
+          <span>已选 1 / 412</span>
+          <span class="tb-sp"></span>
+          <span>导出队列 0</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel-wrap">
+  <div class="cap"><span class="n">图 4</span><span class="t">导出对话框（默认态）</span>
+    <span class="d">一键导出：只暴露「输出位置」和「范围」，其余折叠。从对比弹窗发起时范围锁定为「当前这张照片」，其余项不可选</span></div>
+  <div class="stage">
+    <div class="ghostapp">
+      <div class="gs"><div></div><div style="width:70%"></div><div></div><div></div></div>
+      <div class="gg"><div></div><div></div><div></div><div></div><div></div></div>
+    </div>
+    <div class="dim"></div>
+    <div class="modal sm">
+      <div class="m-head"><b>导出</b></div>
+      <div class="m-body" style="flex-direction:column;gap:0">
+        <div class="frow">
+          <span class="k">输出位置</span>
+          <span class="v mono">D:\Output\LUTelier\2026-08</span>
+          <span class="ghost">选择文件夹</span>
+        </div>
+        <div class="frow" style="align-items:flex-start">
+          <span class="k" style="padding-top:5px">范围</span>
+          <span class="v">
+            <span class="radio on"><span class="rd"></span>当前这张照片</span>
+            <span class="radio"><span class="rd"></span>当前目录下的全部照片</span>
+            <span class="radio"><span class="rd"></span>当前筛选结果</span>
+            <span class="radio"><span class="rd"></span>手动选择的</span>
+          </span>
+        </div>
+        <div class="summary">预计输出 128 个文件 · JPEG · 质量 90 · 同名跳过 · 保留 EXIF</div>
+      </div>
+      <div class="m-foot">
+        <span class="ghost dark">导出</span>
+        <span class="tb-sp"></span>
+        <span class="ghost plain">高级设置</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel-wrap">
+  <div class="cap"><span class="n">图 5</span><span class="t">导出对话框（高级设置展开）</span>
+    <span class="d">格式 / 质量 / 命名模板 / 覆盖策略 / EXIF，收在折叠区里</span></div>
+  <div class="stage">
+    <div class="ghostapp">
+      <div class="gs"><div></div><div style="width:70%"></div><div></div><div></div></div>
+      <div class="gg"><div></div><div></div><div></div><div></div><div></div></div>
+    </div>
+    <div class="dim"></div>
+    <div class="modal sm">
+      <div class="m-head"><b>导出</b></div>
+      <div class="m-body" style="flex-direction:column;gap:0">
+        <div class="frow">
+          <span class="k">输出位置</span>
+          <span class="v mono">D:\Output\LUTelier\2026-08</span>
+          <span class="ghost">选择文件夹</span>
+        </div>
+        <div class="frow" style="align-items:flex-start">
+          <span class="k" style="padding-top:5px">范围</span>
+          <span class="v">
+            <span class="radio on"><span class="rd"></span>当前这张照片</span>
+            <span class="radio"><span class="rd"></span>当前目录下的全部照片</span>
+            <span class="radio"><span class="rd"></span>当前筛选结果</span>
+            <span class="radio"><span class="rd"></span>手动选择的</span>
+          </span>
+        </div>
+        <div class="advbox">
+          <div class="adv-t">高级设置</div>
+          <div class="fld2"><span class="k">格式</span><span class="inp">JPEG</span></div>
+          <div class="fld2"><span class="k">质量</span>
+            <span class="track"><span class="fill" style="width:90%"></span><span class="knob" style="left:86%"></span></span>
+            <span style="color:#333">90</span>
+          </div>
+          <div class="fld2"><span class="k">命名模板</span>
+            <span class="inp mono" style="width:190px">{原名}_{lut}_{n}</span>
+          </div>
+          <div class="fld2"><span class="k">覆盖策略</span><span class="inp">同名跳过</span></div>
+          <div class="chk"><span class="cb on"></span>保留 EXIF</div>
+          <div class="chk"><span class="cb"></span>保留 ICC 配置</div>
+        </div>
+        <div class="summary">预计输出 128 个文件 · JPEG · 质量 90 · 同名跳过 · 保留 EXIF</div>
+      </div>
+      <div class="m-foot">
+        <span class="ghost dark">导出</span>
+        <span class="tb-sp"></span>
+        <span class="ghost plain">保存为导出预设</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel-wrap">
+  <div class="cap"><span class="n">图 6</span><span class="t">首次启动 · 空状态引导</span>
+    <span class="d">两步：加照片目录 → 加 LUT 目录；完成后进入主界面</span></div>
+  <div class="welcome">
+    <div class="side" style="width:226px">
+      <div class="sect"><div class="sect-t">LUT 目录</div>
+        <div class="row" style="color:#bbb">尚未添加</div></div>
+      <div class="sect"><div class="sect-t">照片目录</div>
+        <div class="row" style="color:#bbb">尚未添加</div></div>
+      <div class="sect"><div class="sect-t">标签</div>
+        <div class="row" style="color:#bbb">尚未添加</div></div>
+      <div class="side-foot">LUTelier v1</div>
+    </div>
+    <div class="w-main">
+      <div class="w-box">
+        <div class="w-logo">LUTelier</div>
+        <div class="w-lead">接入照片库和 LUT 收藏，开始整理、对比与导出。</div>
+
+        <div class="step done">
+          <div class="step-n">✓</div>
+          <div style="flex:1">
+            <div class="step-t">照片目录</div>
+            <div class="step-d">支持本地文件夹与 SMB 共享（UNC 路径，复用系统凭据）</div>
+            <div class="pathrow">
+              <span class="p">\\NAS\Photolib</span>
+              <span class="p">D:\Photos</span>
+              <span class="ghost">添加</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="step done">
+          <div class="step-n">✓</div>
+          <div style="flex:1">
+            <div class="step-t">LUT 目录</div>
+            <div class="step-d">引用磁盘上的 LUT 文件夹，不复制也不修改你的文件</div>
+            <div class="pathrow">
+              <span class="p">D:\LUTs\Teal &amp; Orange</span>
+              <span class="p">D:\LUTs\Film</span>
+              <span class="ghost">添加</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="w-foot">
+          <span class="ghost dark">开始使用</span>
+          <span class="ghost">稍后设置</span>
+          <span class="tb-sp"></span>
+          <span class="ghost plain">跳过引导</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

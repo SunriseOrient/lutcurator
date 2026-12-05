@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async () => { const roots = (await window.lutelier.dir.list()).data; const pr = roots.find(r => r.kind === 'photo'); const c1 = await window.lutelier.dir.children(pr.path); const dir = c1.data.dirs[0]; const kids = await window.lutelier.dir.children(dir.path); const luts = (await window.lutelier.lut.list({})).data; const ids = kids.data.photos.slice(0, 3).map(p => p.id); const res = await window.lutelier.exporter.run({ lutId: luts[0].id, range: 'manual', photoIds: ids, outputDir: 'E:/CodeRepository/GitHub/lutcurator/tmp-export', options: { format: 'jpeg', quality: 92, nameTemplate: '{原名}_{lut}_{n}', overwrite: 'skip', keepExif: true, keepIcc: false, intensity: 1 } }); return JSON.stringify(res); })()",
+    "wait": 12000,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-export.png"
+  }
+]
