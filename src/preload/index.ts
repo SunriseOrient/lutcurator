@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc'
 import type {
+  AppInfo,
   AppSettings,
   DirNode,
   ExportRequest,
@@ -83,6 +84,13 @@ const api = {
     get: (): Promise<IpcResult<AppSettings>> => ipcRenderer.invoke(IPC.settingsGet),
     set: (patch: Partial<AppSettings>): Promise<IpcResult<AppSettings>> =>
       ipcRenderer.invoke(IPC.settingsSet, { patch })
+  },
+  app: {
+    info: (): Promise<IpcResult<AppInfo>> => ipcRenderer.invoke(IPC.appInfo)
+  },
+  shell: {
+    openExternal: (url: string): Promise<IpcResult<boolean>> =>
+      ipcRenderer.invoke(IPC.shellOpenExternal, { url })
   },
   events: {
     onTaskProgress: (fn: (p: TaskProgress) => void): (() => void) => {

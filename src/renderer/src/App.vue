@@ -9,6 +9,7 @@ import CompareModal from './components/CompareModal.vue'
 import ExportDialog from './components/ExportDialog.vue'
 import Welcome from './components/Welcome.vue'
 import Preferences from './components/Preferences.vue'
+import AboutDialog from './components/AboutDialog.vue'
 import { useSettingsStore } from './stores/settings'
 import { useLibraryStore } from './stores/library'
 import { usePreviewStore } from './stores/preview'
@@ -24,6 +25,7 @@ const booting = ref(true)
 const showWelcome = ref(false)
 const showExport = ref(false)
 const showPrefs = ref(false)
+const showAbout = ref(false)
 const exportOrigin = ref<'title-bar' | 'compare-modal'>('title-bar')
 let offIndex: (() => void) | null = null
 
@@ -131,6 +133,7 @@ function onGlobalKey(e: KeyboardEvent): void {
 
   if (e.key === 'Escape') {
     if (showPrefs.value) showPrefs.value = false
+    else if (showAbout.value) showAbout.value = false
     else if (showExport.value) showExport.value = false
     else if (preview.modalOpen) {
       // 最大化时先还原窗口，再按一次才关闭弹窗
@@ -140,7 +143,7 @@ function onGlobalKey(e: KeyboardEvent): void {
     return
   }
 
-  if (preview.modalOpen || showExport.value || showPrefs.value) return
+  if (preview.modalOpen || showExport.value || showPrefs.value || showAbout.value) return
 
   const total = preview.gridLength()
 
@@ -201,7 +204,11 @@ function onGlobalKey(e: KeyboardEvent): void {
 
 <template>
   <div class="app">
-    <TitleBar @export="openExport('title-bar')" @prefs="showPrefs = true" />
+    <TitleBar
+      @export="openExport('title-bar')"
+      @prefs="showPrefs = true"
+      @about="showAbout = true"
+    />
 
     <div class="body">
       <SideNav :style="{ width: settings.data.sidebarWidth + 'px' }" />
@@ -224,6 +231,7 @@ function onGlobalKey(e: KeyboardEvent): void {
       @close="showExport = false"
     />
     <Preferences v-if="showPrefs" @close="showPrefs = false" />
+    <AboutDialog v-if="showAbout" @close="showAbout = false" />
     <Welcome v-if="showWelcome && !booting" @done="showWelcome = false" @scan="runScan" />
 
     <div v-if="booting" class="boot">

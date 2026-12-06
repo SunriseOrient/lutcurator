@@ -28,6 +28,10 @@ export const IPC = {
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
 
+  /** 应用元信息（版本、作者、仓库链接）与系统浏览器跳转 */
+  appInfo: 'app:info',
+  shellOpenExternal: 'shell:openExternal',
+
   /** 仅供渲染进程做 GPU/CPU 一致性自检 */
   debugApplyLut: 'debug:applyLut',
 

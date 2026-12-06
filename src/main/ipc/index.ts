@@ -1,8 +1,10 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { IPC } from '@shared/ipc'
+import { APP_AUTHOR, APP_HOMEPAGE, APP_NAME, APP_RELEASES_URL } from '@shared/app-info'
 import type {
+  AppInfo,
   AppSettings,
   DirNode,
   ErrorCode,
@@ -437,6 +439,33 @@ export function registerIpc(win: BrowserWindow): void {
       }
     }
   )
+
+  /* ---------------- 关于 ---------------- */
+
+  ipcMain.handle(IPC.appInfo, () => {
+    const info: AppInfo = {
+      name: APP_NAME,
+      version: app.getVersion(),
+      author: APP_AUTHOR,
+      homepage: APP_HOMEPAGE,
+      releasesUrl: APP_RELEASES_URL
+    }
+    return ok(info)
+  })
+
+  ipcMain.handle(IPC.shellOpenExternal, async (_e, payload: { url: string }) => {
+    try {
+      const url = new URL(payload.url)
+      // 只放行 GitHub 的 https 链接，避免渲染进程被注入后打开任意协议
+      if (url.protocol !== 'https:' || url.hostname !== 'github.com') {
+        return err('E_INVALID_ARG', `不支持的链接：${payload.url}`)
+      }
+      await shell.openExternal(url.toString())
+      return ok(true)
+    } catch (e) {
+      return mapErr(e)
+    }
+  })
 
   /* ---------------- 调试：CPU 路径（用于 parity 自检） ---------------- */
 

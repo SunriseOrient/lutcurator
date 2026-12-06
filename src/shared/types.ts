@@ -1,5 +1,14 @@
 /** 主进程 / 渲染进程共享类型。不得 import node: 或 vue。 */
 
+/** 「关于」弹层所需的应用元信息 */
+export interface AppInfo {
+  name: string
+  version: string
+  author: string
+  homepage: string
+  releasesUrl: string
+}
+
 export type RootKind = 'photo' | 'lut'
 
 export interface RootInfo {
