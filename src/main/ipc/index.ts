@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { IPC } from '@shared/ipc'
 import { APP_AUTHOR, APP_HOMEPAGE, APP_NAME, APP_RELEASES_URL } from '@shared/app-info'
 import type {
@@ -442,11 +442,26 @@ export function registerIpc(win: BrowserWindow): void {
 
   /* ---------------- 关于 ---------------- */
 
-  ipcMain.handle(IPC.appInfo, () => {
+  ipcMain.handle(IPC.appInfo, async () => {
+    // 版本与作者以 package.json 为准（打包后 package.json 在 asar 内同样可读）
+    let version = app.getVersion()
+    let author = APP_AUTHOR
+    try {
+      const raw = await fs.readFile(join(app.getAppPath(), 'package.json'), 'utf8')
+      const pkg = JSON.parse(raw) as {
+        version?: string
+        author?: string | { name?: string }
+      }
+      if (pkg.version) version = pkg.version
+      const name = typeof pkg.author === 'string' ? pkg.author : pkg.author?.name
+      if (name) author = name
+    } catch (e) {
+      console.warn('[app] 读取 package.json 失败，使用默认元信息', e)
+    }
     const info: AppInfo = {
       name: APP_NAME,
-      version: app.getVersion(),
-      author: APP_AUTHOR,
+      version,
+      author,
       homepage: APP_HOMEPAGE,
       releasesUrl: APP_RELEASES_URL
     }

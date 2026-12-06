@@ -107,16 +107,16 @@ onMounted(async () => {
   color: var(--text-dim-2);
 }
 .meta {
-  width: 100%;
   margin-top: 20px;
-  border-top: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
 .meta .row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 7px 2px;
-  border-bottom: 1px solid var(--line-soft);
+  gap: 8px;
 }
 .meta dt {
   font-size: 12px;
