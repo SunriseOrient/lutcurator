@@ -401,6 +401,7 @@ export function registerIpc(win: BrowserWindow): void {
     intensity: 1,
     sidebarWidth: 244,
     treePaneRatio: 0.45,
+    photoLayout: 'grid',
     exportDefaults: {
       format: 'jpeg',
       quality: 90,

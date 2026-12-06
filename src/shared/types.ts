@@ -134,6 +134,8 @@ export interface AppSettings {
   intensity: number
   /** 左栏宽度（px） */
   sidebarWidth: number
+  /** 相片浏览模式的布局：统一网格 / 瀑布流 */
+  photoLayout: 'grid' | 'masonry'
   /** 左栏内「照片目录 / LUT」两个分区的纵向分配比例（0.2–0.8） */
   treePaneRatio: number
   exportDefaults: Omit<ExportOptions, 'intensity'>

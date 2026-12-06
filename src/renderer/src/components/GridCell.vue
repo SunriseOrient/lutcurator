@@ -14,6 +14,8 @@ const props = defineProps<{
   width: number
   /** 缩略图宽高比（宽 / 高），按真实照片比例传入，避免拉伸 */
   aspect: number
+  /** 瀑布流布局下由父级计算好的缩略图高度；未提供时按 aspect 自适应 */
+  thumbHeight?: number
   /** 状态点颜色：'ok' | 'warn' | 'error' */
   status?: 'ok' | 'warn' | 'error'
 }>()
@@ -35,21 +37,20 @@ async function render(): Promise<void> {
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
   const w = Math.max(1, Math.round(props.width * dpr))
-  const h = Math.max(1, Math.round((props.width / props.aspect) * dpr))
+  const cssH = props.thumbHeight ?? props.width / props.aspect
+  const h = Math.max(1, Math.round(cssH * dpr))
 
-  const photoOk = await ensurePhoto(props.photoId, GRID_TEXTURE_SIZE)
-  if (!photoOk) {
+  // 照片与 LUT 并行准备：串行等待会在中途留下窗口，
+  // 期间纹理可能被后续上传挤出 LRU 缓存，导致该单元永远画不出来
+  const lutPromise = props.lutId != null ? ensureLut(props.lutId) : Promise.resolve(true)
+  const [photoOk, lutOk] = await Promise.all([
+    ensurePhoto(props.photoId, GRID_TEXTURE_SIZE),
+    lutPromise
+  ])
+  if (!photoOk || !lutOk) {
     failed.value = true
     loading.value = false
     return
-  }
-  if (props.lutId != null) {
-    const lutOk = await ensureLut(props.lutId)
-    if (!lutOk) {
-      failed.value = true
-      loading.value = false
-      return
-    }
   }
   if (disposed) return
 
@@ -87,7 +88,10 @@ watch(
     :class="{ selected, active, focused }"
     @click="emit('open', $event)"
   >
-    <div class="thumb" :style="{ aspectRatio: String(aspect) }">
+    <div
+      class="thumb"
+      :style="thumbHeight ? { height: thumbHeight + 'px' } : { aspectRatio: String(aspect) }"
+    >
       <canvas ref="canvasRef" class="canvas" />
       <div v-if="loading" class="placeholder skeleton" />
       <div v-if="failed" class="failed">无法加载</div>

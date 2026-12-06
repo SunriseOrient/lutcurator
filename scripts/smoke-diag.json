@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async()=>{\n   const count = async (label) => {\n     document.querySelectorAll('.seg-btn')[label==='photo'?1:0]?.click();\n     await new Promise(r=>setTimeout(r,6000));\n     const cells=[...document.querySelectorAll('.cell')];\n     let painted=0, blank=0;\n     for(const c of cells){ const cv=c.querySelector('canvas'); const ctx=cv.getContext('2d');\n       const d=ctx.getImageData(Math.floor(cv.width/2),Math.floor(cv.height/2),1,1).data;\n       if(cv.width===300&&cv.height===150){blank++;} else if(d[0]+d[1]+d[2]>8){painted++;} }\n     return {label, total:cells.length, painted, blank};\n   };\n   const lut = await count('lut');\n   const photo = await count('photo');\n   return JSON.stringify({lut, photo});\n })()",
+    "wait": 300,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/diag.png"
+  }
+]

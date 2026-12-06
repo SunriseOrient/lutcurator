@@ -7,6 +7,7 @@ const FALLBACK: AppSettings = {
   intensity: 1,
   sidebarWidth: 244,
   treePaneRatio: 0.45,
+  photoLayout: 'grid' as const,
   exportDefaults: {
     format: 'jpeg',
     quality: 90,
@@ -24,7 +25,9 @@ export const useSettingsStore = defineStore('settings', {
   }),
   getters: {
     theme: (s) => s.data.theme,
-    thumbDensity: (s) => s.data.thumbDensity
+    thumbDensity: (s) => s.data.thumbDensity,
+    /** 相片浏览模式的布局：统一网格 或 瀑布流 */
+    photoLayout: (s) => s.data.photoLayout
   },
   actions: {
     async load(): Promise<void> {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useLibraryStore } from '../stores/library'
 import { usePreviewStore } from '../stores/preview'
 import { useSettingsStore } from '../stores/settings'
@@ -12,8 +12,17 @@ const preview = usePreviewStore()
 const settings = useSettingsStore()
 const task = useTaskStore()
 
+const GAP = 12
+/** 瀑布流模式下的目标行高（决定每行放几张），随缩略图密度档位变化 */
+const MASONRY_GAP = 4
+
 const cellWidth = computed(
   () => ({ small: 186, medium: 268, large: 368 })[settings.thumbDensity]
+)
+
+/** 瀑布流模式的目标行高：随缩略图密度档位变化 */
+const masonryTargetHeight = computed(
+  () => ({ small: 132, medium: 190, large: 268 })[settings.thumbDensity]
 )
 
 const columns = computed(() => `repeat(auto-fill, minmax(${cellWidth.value}px, 1fr))`)
@@ -44,10 +53,22 @@ interface Item {
   selected: boolean
   active: boolean
   status: 'ok' | 'warn' | 'error'
+  /** 该项自身的宽高比 */
+  aspect: number
+}
+
+/** 瀑布流布局：每项的列位置、纵坐标与缩略图高度 */
+interface MasonryPlacement {
+  key: string
+  left: number
+  top: number
+  width: number
+  height: number
 }
 
 const items = computed<Item[]>(() => {
   if (preview.mode === 'lut') {
+    const aspect = photoAspect(preview.basePhoto?.width, preview.basePhoto?.height)
     return preview.filteredLuts.map((lut, index) => ({
       key: `lut-${lut.id}`,
       index,
@@ -58,7 +79,8 @@ const items = computed<Item[]>(() => {
       selected: false,
       active: preview.effectiveLutId === lut.id,
       status:
-        lut.status === 'valid' ? 'ok' : lut.status === 'missing' ? 'warn' : ('error' as const)
+        lut.status === 'valid' ? 'ok' : lut.status === 'missing' ? 'warn' : ('error' as const),
+      aspect
     }))
   }
   return library.photos.map((photo, index) => ({
@@ -69,9 +91,115 @@ const items = computed<Item[]>(() => {
     label: photo.name,
     selected: preview.selectedPhotoIds.includes(photo.id),
     active: preview.basePhotoId === photo.id,
-    status: 'ok' as const
+    status: 'ok' as const,
+    aspect: photoAspect(photo.width, photo.height)
   }))
 })
+
+function photoAspect(w?: number, h?: number): number {
+  return w && h ? w / h : 3 / 2
+}
+
+/** 瀑布流仅在相片浏览模式有意义：LUT 浏览模式所有单元是同一张照片 */
+const useMasonry = computed(
+  () => settings.photoLayout === 'masonry' && preview.mode === 'photo'
+)
+
+/* ------------------------------------------------------------------ */
+/* 瀑布流布局                                                          */
+/* ------------------------------------------------------------------ */
+
+const scrollRef = ref<HTMLDivElement | null>(null)
+const containerWidth = ref(0)
+const placements = ref<Map<string, MasonryPlacement>>(new Map())
+
+/**
+ * Justified 布局（行内对齐）：
+ * 依次把图片装进一行，直到该行按目标行高排布后宽度超过容器；
+ * 然后按容器实际宽度反算这一行的高度，使整行正好填满左右边界。
+ * 行内每张图按自身比例缩放，因此不会有留白；
+ * 顺序严格保持从左到右、从上到下，符合按时间浏览的直觉。
+ */
+function layoutMasonry(): void {
+  const el = scrollRef.value
+  if (!el || !useMasonry.value) {
+    placements.value = new Map()
+    containerHeight.value = 0
+    return
+  }
+  const avail = el.clientWidth - 28 // 减去左右 padding
+  if (avail <= 0) return
+
+  const targetH = masonryTargetHeight.value
+
+  // 1. 分行：累加比例，直到按目标行高排出的宽度超过容器
+  const rows: Item[][] = []
+  let row: Item[] = []
+  let aspectSum = 0
+  for (const item of items.value) {
+    row.push(item)
+    aspectSum += item.aspect
+    const rowWidth = aspectSum * targetH + MASONRY_GAP * (row.length - 1)
+    if (rowWidth >= avail) {
+      rows.push(row)
+      row = []
+      aspectSum = 0
+    }
+  }
+  if (row.length > 0) rows.push(row)
+
+  // 2. 每行按实际宽度反算高度，整行填满
+  let top = 0
+  const map = new Map<string, MasonryPlacement>()
+  for (const r of rows) {
+    const gapTotal = MASONRY_GAP * (r.length - 1)
+    const sum = r.reduce((s, i) => s + i.aspect, 0)
+    const thumbH = (avail - gapTotal) / sum
+    let left = 0
+    for (const item of r) {
+      const w = item.aspect * thumbH
+      map.set(item.key, {
+        key: item.key,
+        left,
+        top,
+        width: w,
+        height: thumbH
+      })
+      left += w + MASONRY_GAP
+    }
+    top += thumbH + CAPTION_H + MASONRY_GAP
+  }
+
+  placements.value = map
+  containerHeight.value = Math.max(0, top - MASONRY_GAP)
+}
+
+const containerHeight = ref(0)
+const CAPTION_H = 26
+
+let resizeObs: ResizeObserver | null = null
+
+onMounted(() => {
+  if (scrollRef.value) {
+    resizeObs = new ResizeObserver(() => {
+      containerWidth.value = scrollRef.value?.clientWidth ?? 0
+      layoutMasonry()
+    })
+    resizeObs.observe(scrollRef.value)
+  }
+})
+
+onUnmounted(() => {
+  resizeObs?.disconnect()
+})
+
+watch(
+  () => [items.value, useMasonry.value, cellWidth.value, masonryTargetHeight.value],
+  () => {
+    void nextTick(() => layoutMasonry())
+  },
+  { immediate: true }
+)
 
 /** 视图变化时预热纹理，并把进度报到状态栏 */
 watch(
@@ -145,10 +273,46 @@ function onOpen(item: Item, ev: MouseEvent): void {
 </script>
 
 <template>
-  <div class="grid-wrap">
+  <div ref="scrollRef" class="grid-wrap">
     <div v-if="items.length === 0" class="empty">
       <div class="empty-title">{{ emptyText }}</div>
     </div>
+
+    <!-- 瀑布流（Justified）：按行填满宽度，行内按比例缩放 -->
+    <div
+      v-else-if="useMasonry"
+      class="masonry"
+      :style="{ height: containerHeight + 'px' }"
+    >
+      <div
+        v-for="item in items"
+        :key="item.key"
+        class="masonry-item"
+        :style="{
+          left: (placements.get(item.key)?.left ?? 0) + 'px',
+          top: (placements.get(item.key)?.top ?? 0) + 'px',
+          width: (placements.get(item.key)?.width ?? cellWidth) + 'px'
+        }"
+      >
+        <GridCell
+          :photo-id="item.photoId"
+          :lut-id="item.lutId"
+          :intensity="preview.intensity"
+          :label="item.label"
+          :sublabel="item.sublabel"
+          :selected="item.selected"
+          :active="item.active"
+          :focused="preview.focusIndex === item.index"
+          :width="placements.get(item.key)?.width ?? cellWidth"
+          :aspect="item.aspect"
+          :thumb-height="placements.get(item.key)?.height"
+          :status="item.status"
+          @open="onOpen(item, $event)"
+        />
+      </div>
+    </div>
+
+    <!-- 统一网格 -->
     <div v-else class="grid" :style="{ gridTemplateColumns: columns }">
       <GridCell
         v-for="item in items"
@@ -162,7 +326,7 @@ function onOpen(item: Item, ev: MouseEvent): void {
         :active="item.active"
         :focused="preview.focusIndex === item.index"
         :width="cellWidth"
-        :aspect="cellAspect"
+        :aspect="item.aspect"
         :status="item.status"
         @open="onOpen(item, $event)"
       />
@@ -181,6 +345,14 @@ function onOpen(item: Item, ev: MouseEvent): void {
   display: grid;
   gap: 12px;
   align-content: start;
+}
+.masonry {
+  position: relative;
+}
+.masonry-item {
+  position: absolute;
+  /* 瀑布流下单元宽度各不相同，标题栏需要按实际宽度排版 */
+  min-width: 0;
 }
 .empty {
   height: 100%;

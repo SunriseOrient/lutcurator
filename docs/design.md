@@ -875,6 +875,44 @@ preview.bypassLut : boolean
 主进程用独立的 `tag:create` 而不是复用 `tag:upsert`，避免同名时复用了旧标签，
 否则「留空删除」会误删一个早已存在的同名标签。
 
+#### 相片浏览的两种布局
+
+| 布局 | 单元 | 比例不同的照片 | 顺序 |
+|---|---|---|---|
+| 统一网格 `grid` | 等宽等高 | 留边（contain） | 严格 |
+| Justified `masonry` | 每行等高、行内按比例缩放 | 无留白，整行填满 | 严格 |
+
+**Justified 布局算法**（两趟）
+
+```
+输入：items[]（含各自 aspect = 宽/高）、容器宽度 avail、目标行高 targetH、间距 gap
+
+第 1 趟 · 分行
+  逐项累加 aspectSum
+  当 aspectSum * targetH + gap*(n-1) >= avail 时收束成一行
+
+第 2 趟 · 反算行高
+  thumbH = (avail - gap*(n-1)) / Σaspect
+  每项宽 = aspect * thumbH，横向依次排开，整行正好填满左右边界
+```
+
+与「列式瀑布流」的区别：列式瀑布流把每张图放进当前最矮的列，会**打乱顺序**；
+Justified 按行推进，顺序严格从左到右、从上到下，符合按拍摄时间浏览的直觉。
+这也是 Lightroom / Google Photos 采用的方案。
+
+行高 `targetH` 随缩略图密度档位变化（小 132 / 标准 190 / 大 268）。
+
+#### 纹理 LRU 与绘制时序
+
+渲染纹理有上限（照片 48 张、LUT 64 个），超出的按 LRU 淘汰。两个必须注意的点：
+
+1. **绘制必须紧随上传**。`GridCell` 里若 `await ensurePhoto()` 之后还有别的 `await`，
+   中途的等待窗口足以让后续上传把刚传的纹理挤出缓存，导致该单元永远画不出来
+   （canvas 停留在默认的 300×150，界面表现为一直转骨架屏）。
+   因此照片与 LUT **并行准备**：`await Promise.all([ensurePhoto(), ensureLut()])`。
+2. **使用即刷新 LRU**。`paintToCanvas` 成功后调用 `touchPhoto` / `touchLut`，
+   把刚用过的纹理移到队尾，避免它成为下一个被淘汰的对象。
+
 #### 缩略图密度
 
 | 档位 | 单元宽度 |

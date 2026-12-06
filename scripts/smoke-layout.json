@@ -1,0 +1,12 @@
+[
+  {
+    "js": "(async()=>{ document.querySelectorAll('.seg-btn')[1]?.click(); await new Promise(r=>setTimeout(r,5000)); return 'grid'; })()",
+    "wait": 1500,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/layout-grid.png"
+  },
+  {
+    "js": "(async()=>{ const btn=[...document.querySelectorAll('.toolbar .btn')].find(b=>b.textContent.includes('布局')); btn.click(); await new Promise(r=>setTimeout(r,5000)); return 'masonry'; })()",
+    "wait": 1500,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/layout-masonry.png"
+  }
+]

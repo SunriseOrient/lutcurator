@@ -297,5 +297,9 @@ export function paintToCanvas(target: HTMLCanvasElement, req: PaintRequest): boo
   ctx.clearRect(0, 0, req.width, req.height)
   ctx.drawImage(bmp, 0, 0)
   bmp.close()
+
+  // 刷新 LRU：本帧用到的纹理不应在后续上传中被优先淘汰
+  r.touchPhoto(key)
+  if (req.lutId != null) r.touchLut(req.lutId)
   return true
 }

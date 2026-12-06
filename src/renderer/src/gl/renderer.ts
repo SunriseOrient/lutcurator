@@ -32,8 +32,8 @@ export class LutRenderer {
   private photoOrder: string[] = []
   private lutOrder: number[] = []
 
-  private readonly PHOTO_LIMIT = 24
-  private readonly LUT_LIMIT = 32
+  private readonly PHOTO_LIMIT = 48
+  private readonly LUT_LIMIT = 64
 
   constructor(private canvas: Target) {
     const gl = canvas.getContext('webgl2', {
@@ -123,6 +123,15 @@ export class LutRenderer {
 
   hasPhoto(key: string): boolean {
     return this.photoTextures.has(key)
+  }
+
+  /** 使用后刷新 LRU 位置，避免刚用过的纹理被优先淘汰 */
+  touchPhoto(key: string): void {
+    if (this.photoTextures.has(key)) this.touch(this.photoOrder, key)
+  }
+
+  touchLut(lutId: number): void {
+    if (this.lutTextures.has(lutId)) this.touch(this.lutOrder, lutId)
   }
 
   /** 上传 LUT 3D 纹理（Float32，红变化最快） */
