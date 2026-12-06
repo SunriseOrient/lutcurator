@@ -213,7 +213,11 @@ watch(
 </script>
 
 <template>
-  <div class="overlay" @click.self="preview.closeCompare()">
+  <div
+    class="overlay"
+    :class="{ 'below-titlebar': preview.compareMaximized }"
+    @click.self="preview.closeCompare()"
+  >
     <div class="modal" :class="{ maximized: preview.compareMaximized }">
       <header class="head">
         <span class="title">{{ lut?.name ?? '对比' }}</span>
@@ -379,6 +383,13 @@ watch(
   z-index: 150;
   backdrop-filter: blur(2px);
 }
+/*
+ * 最大化时让出主窗体标题栏：右上角是系统绘制的窗口按钮组，
+ * 永远悬浮在最上层，弹窗顶到最上与它重叠会挡住按钮。
+ */
+.overlay.below-titlebar {
+  top: var(--titlebar-height);
+}
 .modal {
   width: min(1080px, 92vw);
   height: min(720px, 88vh);
@@ -390,10 +401,10 @@ watch(
   flex-direction: column;
   overflow: hidden;
 }
-/* 最大化限制在主窗体（视口）内，铺满后隐藏右侧信息栏，让对比区域尽可能大 */
+/* 最大化限制在主窗体（视口）内，铺满标题栏以下的区域，并隐藏右侧信息栏 */
 .modal.maximized {
   width: 100vw;
-  height: 100vh;
+  height: 100%;
   border: none;
   border-radius: 0;
 }

@@ -45,7 +45,7 @@ defineEmits<{ export: []; prefs: [] }>()
 
 <style scoped>
 .titlebar {
-  height: 42px;
+  height: var(--titlebar-height);
   flex: none;
   display: flex;
   align-items: center;

@@ -1,5 +1,7 @@
 :root,
 :root[data-theme='dark'] {
+  /* 自绘标题栏高度：与主进程 titleBarOverlay.height 保持一致 */
+  --titlebar-height: 42px;
   --bg: #141418;
   --panel: #1b1b21;
   --panel-2: #212129;
