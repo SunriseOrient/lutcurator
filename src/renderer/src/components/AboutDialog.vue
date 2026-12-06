@@ -29,16 +29,10 @@ onMounted(async () => {
         <h3 class="name">{{ info?.name ?? APP_NAME }}</h3>
         <p class="desc">免费开源的 LUT 管理与照片调色预览工作台</p>
 
-        <dl class="meta">
-          <div class="row">
-            <dt>版本</dt>
-            <dd class="mono">{{ info?.version ?? '—' }}</dd>
-          </div>
-          <div class="row">
-            <dt>作者</dt>
-            <dd>{{ info?.author ?? '—' }}</dd>
-          </div>
-        </dl>
+        <div class="meta">
+          <span class="mono">{{ info?.version ?? '—' }}</span>
+          <span>{{ info?.author ?? '—' }}</span>
+        </div>
 
         <p class="copyright">Copyright © 2026 {{ info?.author ?? '' }}</p>
       </div>
@@ -112,17 +106,6 @@ onMounted(async () => {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-}
-.meta .row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.meta dt {
-  font-size: 12px;
-  color: var(--text-dim);
-}
-.meta dd {
   font-size: 12px;
   color: var(--text);
 }
