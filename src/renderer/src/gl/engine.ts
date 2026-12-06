@@ -1,7 +1,7 @@
 import { LutRenderer } from './renderer'
 
+/** 网格纹理的默认尺寸；实际值由首选项「预览图质量」决定（见 settings store） */
 export const GRID_TEXTURE_SIZE = 512
-export const MODAL_TEXTURE_SIZE = 2048
 
 /**
  * 全局唯一的 WebGL 渲染器（离屏）。

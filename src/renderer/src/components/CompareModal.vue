@@ -2,12 +2,15 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useLibraryStore } from '../stores/library'
 import { usePreviewStore } from '../stores/preview'
-import { ensurePhoto, ensureLut, paintToCanvas, MODAL_TEXTURE_SIZE } from '../gl/engine'
+import { useSettingsStore } from '../stores/settings'
+import { ensurePhoto, ensureLut, paintToCanvas } from '../gl/engine'
+import CloseButton from './CloseButton.vue'
 
 const emit = defineEmits<{ export: [] }>()
 
 const library = useLibraryStore()
 const preview = usePreviewStore()
+const settings = useSettingsStore()
 
 const lut = computed(() => preview.viewingLut)
 const photo = computed(() => preview.basePhoto)
@@ -78,7 +81,7 @@ function draw(): boolean {
   const { w, h } = canvasSize()
   return paintToCanvas(canvas, {
     photoId: photo.value.id,
-    photoSize: MODAL_TEXTURE_SIZE,
+    photoSize: settings.modalTextureSize,
     lutId: preview.bypassLut ? null : lut.value.id,
     intensity: preview.intensity,
     split: preview.split,
@@ -93,7 +96,7 @@ async function loadAndDraw(): Promise<void> {
   errorMsg.value = ''
   layoutBox()
   try {
-    const photoOk = await ensurePhoto(photo.value.id, MODAL_TEXTURE_SIZE)
+    const photoOk = await ensurePhoto(photo.value.id, settings.modalTextureSize)
     if (!photoOk) throw new Error('无法加载照片')
     const lutOk = await ensureLut(lut.value.id)
     if (!lutOk) throw new Error('无法加载 LUT')
@@ -195,7 +198,7 @@ function onKey(e: KeyboardEvent): void {
 }
 
 watch(
-  () => [preview.viewingLutId, preview.basePhotoId],
+  () => [preview.viewingLutId, preview.basePhotoId, settings.modalTextureSize],
   async () => {
     await nextTick()
     await loadAndDraw()
@@ -211,12 +214,38 @@ watch(
 
 <template>
   <div class="overlay" @click.self="preview.closeCompare()">
-    <div class="modal">
+    <div class="modal" :class="{ maximized: preview.compareMaximized }">
       <header class="head">
         <span class="title">{{ lut?.name ?? '对比' }}</span>
         <span v-if="lut" class="meta-inline mono">{{ lut.size }}³ · {{ lut.format }}</span>
         <span class="spacer" />
-        <button class="btn ghost" @click="preview.closeCompare()">关闭</button>
+        <button
+          class="icon-act"
+          :title="preview.compareMaximized ? '还原窗口' : '最大化'"
+          @click="preview.setCompareMaximized(!preview.compareMaximized)"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path
+              v-if="!preview.compareMaximized"
+              d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path
+              v-else
+              d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <CloseButton @close="preview.closeCompare()" />
       </header>
 
       <div class="body">
@@ -243,7 +272,7 @@ watch(
           <div v-if="errorMsg" class="error">{{ errorMsg }}</div>
         </div>
 
-        <aside class="info">
+        <aside v-if="!preview.compareMaximized" class="info">
           <div class="field">
             <div class="k">照片</div>
             <div class="v">{{ photo?.name ?? '—' }}</div>
@@ -360,6 +389,28 @@ watch(
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+/* 最大化限制在主窗体（视口）内，铺满后隐藏右侧信息栏，让对比区域尽可能大 */
+.modal.maximized {
+  width: 100vw;
+  height: 100vh;
+  border: none;
+  border-radius: 0;
+}
+.icon-act {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  transition: color 0.12s, background 0.12s;
+}
+.icon-act:hover {
+  background: var(--panel-3);
+  color: var(--text);
 }
 .head {
   height: 42px;

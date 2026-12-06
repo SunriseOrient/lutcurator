@@ -131,11 +131,11 @@ export type PhotoSort = 'takenAt' | 'name' | 'addedAt'
 export interface AppSettings {
   theme: 'dark' | 'light'
   thumbDensity: 'small' | 'medium' | 'large'
+  /** 预览图质量：精细 / 均衡 / 节约，决定预览纹理的解码尺寸 */
+  previewQuality: 'fine' | 'balanced' | 'eco'
   intensity: number
   /** 左栏宽度（px） */
   sidebarWidth: number
-  /** 相片浏览模式的布局：统一网格 / 瀑布流 */
-  photoLayout: 'grid' | 'masonry'
   /** 左栏内「照片目录 / LUT」两个分区的纵向分配比例（0.2–0.8） */
   treePaneRatio: number
   exportDefaults: Omit<ExportOptions, 'intensity'>

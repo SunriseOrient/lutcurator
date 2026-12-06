@@ -5,6 +5,7 @@ import { useLibraryStore } from '../stores/library'
 import { usePreviewStore } from '../stores/preview'
 import { useSettingsStore } from '../stores/settings'
 import { useTaskStore } from '../stores/task'
+import CloseButton from './CloseButton.vue'
 
 const props = defineProps<{ origin: 'title-bar' | 'compare-modal' }>()
 const emit = defineEmits<{ close: [] }>()
@@ -137,6 +138,7 @@ function sanitize(name: string): string {
         <b>导出</b>
         <span class="spacer" />
         <span class="lut">{{ lutName }}</span>
+        <CloseButton @close="emit('close')" />
       </header>
 
       <div class="body">
@@ -252,6 +254,7 @@ function sanitize(name: string): string {
   flex: none;
   display: flex;
   align-items: center;
+  gap: 10px;
   padding: 0 14px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-2);

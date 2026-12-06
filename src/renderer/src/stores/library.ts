@@ -117,11 +117,12 @@ export const useLibraryStore = defineStore('library', {
     },
 
     /** 打开目录：刷新该目录下的照片列表 */
+    /** 打开目录：网格展示该目录及其所有子目录下的照片 */
     async openDir(dirPath: string): Promise<void> {
       this.currentDir = dirPath
       const res = await window.lutelier.photo.list({
         dirPath,
-        recursive: false,
+        recursive: true,
         sort: this.photoSort
       })
       if (res.ok) this.photos = res.data
@@ -131,7 +132,8 @@ export const useLibraryStore = defineStore('library', {
       if (!this.currentDir) return
       const res = await window.lutelier.photo.list({
         dirPath: this.currentDir,
-        recursive: false,
+        // 与 openDir 保持一致：当前目录及其所有子目录都属于网格范围
+        recursive: true,
         sort: this.photoSort
       })
       if (res.ok) this.photos = res.data

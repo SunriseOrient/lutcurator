@@ -398,10 +398,10 @@ export function registerIpc(win: BrowserWindow): void {
   const DEFAULT_SETTINGS: AppSettings = {
     theme: 'dark',
     thumbDensity: 'medium',
+    previewQuality: 'balanced',
     intensity: 1,
     sidebarWidth: 244,
     treePaneRatio: 0.45,
-    photoLayout: 'grid',
     exportDefaults: {
       format: 'jpeg',
       quality: 90,

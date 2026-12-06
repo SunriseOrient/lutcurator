@@ -132,7 +132,11 @@ function onGlobalKey(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     if (showPrefs.value) showPrefs.value = false
     else if (showExport.value) showExport.value = false
-    else if (preview.modalOpen) preview.closeCompare()
+    else if (preview.modalOpen) {
+      // 最大化时先还原窗口，再按一次才关闭弹窗
+      if (preview.compareMaximized) preview.setCompareMaximized(false)
+      else preview.closeCompare()
+    }
     return
   }
 

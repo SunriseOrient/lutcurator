@@ -157,6 +157,38 @@ function cancelTag(): void {
   editingTagId.value = null
   newTag.value = ''
 }
+
+/* ---- LUT 名称搜索 ---- */
+const lutSearchOpen = ref(false)
+const lutQueryDraft = ref('')
+
+let lutSearchEl: HTMLInputElement | null = null
+function setLutSearchInput(el: unknown): void {
+  lutSearchEl = (el as HTMLInputElement | null) ?? null
+}
+
+async function toggleLutSearch(): Promise<void> {
+  if (lutSearchOpen.value) {
+    closeLutSearch()
+    return
+  }
+  lutSearchOpen.value = true
+  lutQueryDraft.value = preview.lutQuery
+  await nextTick()
+  lutSearchEl?.focus()
+  lutSearchEl?.select()
+}
+
+/** 回车确认：把输入框内容正式写入筛选条件 */
+function applyLutSearch(): void {
+  preview.setLutQuery(lutQueryDraft.value)
+}
+
+function closeLutSearch(): void {
+  lutSearchOpen.value = false
+  lutQueryDraft.value = ''
+  preview.setLutQuery('')
+}
 </script>
 
 <template>
@@ -182,38 +214,83 @@ function cancelTag(): void {
 
     <div class="resizer-h" title="拖动调整两个分区高度" @pointerdown="startPaneDrag" />
 
-    <!-- LUT 面板：顶部为旁通开关 -->
-    <div class="lut-toolbar">
-      <button
-        class="eye"
-        :class="{ off: preview.bypassLut }"
-        :title="preview.bypassLut ? '预览旁通中：点击恢复应用 LUT' : '旁通预览：只看原图，不影响导出'"
-        @click="preview.toggleBypass()"
-      >
-        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-          <path
-            d="M1.8 12S5.2 5.6 12 5.6 22.2 12 22.2 12 18.8 18.4 12 18.4 1.8 12 1.8 12Z"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linejoin="round"
-          />
-          <circle cx="12" cy="12" r="3.1" fill="currentColor" />
-        </svg>
-        <span class="eye-slash" />
-      </button>
-      <span class="eye-label">{{ preview.bypassLut ? '旁通' : '应用 LUT' }}</span>
-    </div>
-
     <!-- LUT 列表 -->
     <section
       class="pane lut-pane"
       :style="{ flex: `${1 - settings.data.treePaneRatio} 1 0` }"
     >
-      <div class="pane-head">
-        <span>LUT</span>
-        <span class="count">{{ preview.filteredLuts.length }}</span>
-        <button class="mini" title="添加 LUT 目录" @click="addLutRoot">+</button>
+      <div class="pane-head lut-head">
+        <span class="lut-title">
+          LUT <span class="count">· {{ preview.filteredLuts.length }}</span>
+        </span>
+        <span class="head-actions">
+          <button
+            class="icon-btn"
+            :class="{ off: preview.bypassLut }"
+            :title="
+              preview.bypassLut
+                ? '预览旁通中：点击恢复应用 LUT'
+                : '旁通预览：只看原图，不影响导出'
+            "
+            @click="preview.toggleBypass()"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path
+                d="M1.8 12S5.2 5.6 12 5.6 22.2 12 22.2 12 18.8 18.4 12 18.4 1.8 12 1.8 12Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+              <circle cx="12" cy="12" r="3.1" fill="currentColor" />
+            </svg>
+            <span class="eye-slash" />
+          </button>
+          <button
+            class="icon-btn"
+            :class="{ on: lutSearchOpen || preview.lutQuery }"
+            title="搜索 LUT 名称"
+            @click="toggleLutSearch"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <circle
+                cx="10.5"
+                cy="10.5"
+                r="6.2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+              />
+              <path
+                d="M15.2 15.2 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+          <button class="icon-btn" title="添加 LUT 目录" @click="addLutRoot">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path
+                d="M12 5v14M5 12h14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </span>
+      </div>
+      <div v-if="lutSearchOpen" class="lut-search">
+        <input
+          :ref="setLutSearchInput"
+          v-model="lutQueryDraft"
+          placeholder="输入名称，回车过滤"
+          @keydown.enter="applyLutSearch"
+          @keydown.esc="closeLutSearch"
+        />
       </div>
       <div class="pane-body">
         <template v-for="[dirName, list] in lutsByDir" :key="dirName">
@@ -302,20 +379,22 @@ function cancelTag(): void {
   overflow: hidden;
 }
 
-.lut-toolbar {
-  height: 28px;
-  flex: none;
+.lut-head {
+  padding-right: 8px;
+}
+.lut-title {
+  white-space: nowrap;
+}
+.head-actions {
+  margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 10px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line-soft);
+  gap: 2px;
 }
-.eye {
+.icon-btn {
   position: relative;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   border-radius: 4px;
   display: flex;
   align-items: center;
@@ -323,17 +402,20 @@ function cancelTag(): void {
   color: var(--text-dim);
   transition: color 0.12s, background 0.12s;
 }
-.eye:hover {
+.icon-btn:hover {
   background: var(--panel-3);
   color: var(--text);
 }
-.eye.off {
+.icon-btn.off {
   color: var(--warn);
+}
+.icon-btn.on {
+  color: var(--accent);
 }
 .eye-slash {
   position: absolute;
-  left: 2px;
-  right: 2px;
+  left: 4px;
+  right: 4px;
   top: 50%;
   height: 1.5px;
   background: currentColor;
@@ -342,15 +424,22 @@ function cancelTag(): void {
   transform-origin: center;
   transition: transform 0.12s;
 }
-.eye.off .eye-slash {
+.icon-btn.off .eye-slash {
   transform: rotate(-45deg) scaleX(1);
 }
-.eye-label {
-  font-size: 11px;
-  color: var(--text-dim-2);
+.lut-search {
+  flex: none;
+  padding: 0 10px 6px;
 }
-.eye.off + .eye-label {
-  color: var(--warn);
+.lut-search input {
+  width: 100%;
+  background: var(--panel-2);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  color: var(--text);
+  outline: none;
 }
 
 .resizer-h {
@@ -395,9 +484,9 @@ function cancelTag(): void {
   flex: none;
 }
 .pane-head .count {
-  margin-left: auto;
   font-size: 10.5px;
   color: var(--text-dim-2);
+  font-variant-numeric: tabular-nums;
 }
 .mini {
   margin-left: auto;
@@ -407,9 +496,6 @@ function cancelTag(): void {
   color: var(--text-dim);
   font-size: 14px;
   line-height: 1;
-}
-.pane-head .count + .mini {
-  margin-left: 0;
 }
 .mini:hover {
   background: var(--panel-3);

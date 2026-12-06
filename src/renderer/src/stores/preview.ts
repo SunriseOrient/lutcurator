@@ -39,6 +39,12 @@ export const usePreviewStore = defineStore('preview', {
     /** 标签筛选（或关系） */
     activeTagIds: [] as number[],
 
+    /** LUT 名称搜索词（由左栏放大镜输入框回车确认后写入） */
+    lutQuery: '',
+
+    /** 对比弹窗是否最大化（铺满主窗体，隐藏右侧信息栏） */
+    compareMaximized: false,
+
     /** 相片浏览模式的多选集合 */
     selectedPhotoIds: [] as number[],
 
@@ -73,11 +79,22 @@ export const usePreviewStore = defineStore('preview', {
       return lib.photos.find((p) => p.id === state.basePhotoId)
     },
 
-    /** 经过标签筛选后的 LUT —— 左栏列表与 LUT 浏览网格共用同一份结果 */
+    /** 经过标签与名称搜索筛选后的 LUT —— 左栏列表与 LUT 浏览网格共用同一份结果 */
     filteredLuts(state): LutMeta[] {
       const lib = useLibraryStore()
-      if (state.activeTagIds.length === 0) return lib.luts
-      return lib.luts.filter((l) => l.tagIds.some((t) => state.activeTagIds.includes(t)))
+      const query = state.lutQuery.trim().toLowerCase()
+      return lib.luts.filter((l) => {
+        if (
+          state.activeTagIds.length > 0 &&
+          !l.tagIds.some((t) => state.activeTagIds.includes(t))
+        ) {
+          return false
+        }
+        if (!query) return true
+        return (
+          l.name.toLowerCase().includes(query) || l.fileName.toLowerCase().includes(query)
+        )
+      })
     }
   },
 
@@ -104,12 +121,18 @@ export const usePreviewStore = defineStore('preview', {
     /** 点击网格单元：只开弹窗，绝不修改 effectiveLutId */
     openCompare(lutId: number): void {
       this.viewingLutId = lutId
+      this.compareMaximized = false
       this.modalOpen = true
     },
 
     closeCompare(): void {
       this.modalOpen = false
       this.viewingLutId = null
+      this.compareMaximized = false
+    },
+
+    setCompareMaximized(v: boolean): void {
+      this.compareMaximized = v
     },
 
     setBasePhoto(photoId: number): void {
@@ -137,6 +160,12 @@ export const usePreviewStore = defineStore('preview', {
 
     clearTags(): void {
       this.activeTagIds = []
+      this.bump()
+    },
+
+    /** 放大镜搜索：回车确认后过滤 LUT 列表与 LUT 浏览网格；传空串即还原 */
+    setLutQuery(query: string): void {
+      this.lutQuery = query.trim()
       this.bump()
     },
 

@@ -4,7 +4,7 @@ import { useLibraryStore } from '../stores/library'
 import { usePreviewStore } from '../stores/preview'
 import { useSettingsStore } from '../stores/settings'
 import { useTaskStore } from '../stores/task'
-import { warmView, GRID_TEXTURE_SIZE } from '../gl/engine'
+import { warmView } from '../gl/engine'
 import GridCell from './GridCell.vue'
 
 const library = useLibraryStore()
@@ -100,10 +100,11 @@ function photoAspect(w?: number, h?: number): number {
   return w && h ? w / h : 3 / 2
 }
 
-/** 瀑布流仅在相片浏览模式有意义：LUT 浏览模式所有单元是同一张照片 */
-const useMasonry = computed(
-  () => settings.photoLayout === 'masonry' && preview.mode === 'photo'
-)
+/**
+ * 相片浏览固定采用 Justified（群晖 Photos 风格）布局，不提供切换。
+ * LUT 浏览模式所有单元是同一张照片，保持等宽网格。
+ */
+const useMasonry = computed(() => preview.mode === 'photo')
 
 /* ------------------------------------------------------------------ */
 /* 瀑布流布局                                                          */
@@ -208,7 +209,8 @@ watch(
     preview.basePhotoId,
     preview.effectiveLutId,
     preview.filteredLuts.map((l) => l.id).join(','),
-    library.photos.map((p) => p.id).join(',')
+    library.photos.map((p) => p.id).join(','),
+    settings.gridTextureSize
   ],
   () => {
     const photoIds =
@@ -230,7 +232,7 @@ watch(
       return
     }
 
-    void warmView(photoIds, lutIds, GRID_TEXTURE_SIZE, (p) => {
+    void warmView(photoIds, lutIds, settings.gridTextureSize, (p) => {
       task.setThumbnailProgress(p.done, p.total, p.active)
     })
   },

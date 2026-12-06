@@ -47,16 +47,6 @@ function cycleDensity(): void {
   const i = order.indexOf(settings.thumbDensity)
   void settings.patch({ thumbDensity: order[(i + 1) % order.length] })
 }
-
-const layoutLabel = computed(
-  () => (settings.photoLayout === 'masonry' ? '瀑布流' : '网格')
-)
-
-function cycleLayout(): void {
-  void settings.patch({
-    photoLayout: settings.photoLayout === 'masonry' ? 'grid' : 'masonry'
-  })
-}
 </script>
 
 <template>
@@ -65,18 +55,6 @@ function cycleLayout(): void {
     <span class="spacer" />
     <button class="btn ghost" @click="cycleSort">排序：{{ sortLabel }}</button>
     <button class="btn ghost" @click="cycleDensity">缩略图：{{ densityLabel }}</button>
-    <button
-      class="btn ghost"
-      :disabled="preview.mode !== 'photo'"
-      :title="
-        preview.mode === 'photo'
-          ? '切换相片浏览的布局'
-          : '瀑布流仅适用于相片浏览（同一张照片的 LUT 对比天然等比例）'
-      "
-      @click="cycleLayout"
-    >
-      布局：{{ layoutLabel }}
-    </button>
   </div>
 </template>
 

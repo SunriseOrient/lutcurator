@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { ensurePhoto, ensureLut, paintToCanvas, GRID_TEXTURE_SIZE } from '../gl/engine'
+import { ensurePhoto, ensureLut, paintToCanvas } from '../gl/engine'
+import { useSettingsStore } from '../stores/settings'
 
 const props = defineProps<{
   photoId: number | null
@@ -22,6 +23,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: [event: MouseEvent] }>()
 
+const settings = useSettingsStore()
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const loading = ref(true)
 const failed = ref(false)
@@ -44,7 +46,7 @@ async function render(): Promise<void> {
   // 期间纹理可能被后续上传挤出 LRU 缓存，导致该单元永远画不出来
   const lutPromise = props.lutId != null ? ensureLut(props.lutId) : Promise.resolve(true)
   const [photoOk, lutOk] = await Promise.all([
-    ensurePhoto(props.photoId, GRID_TEXTURE_SIZE),
+    ensurePhoto(props.photoId, settings.gridTextureSize),
     lutPromise
   ])
   if (!photoOk || !lutOk) {
@@ -56,7 +58,7 @@ async function render(): Promise<void> {
 
   const ok = paintToCanvas(canvas, {
     photoId: props.photoId,
-    photoSize: GRID_TEXTURE_SIZE,
+    photoSize: settings.gridTextureSize,
     lutId: props.lutId,
     intensity: props.intensity,
     width: w,
@@ -74,7 +76,7 @@ onUnmounted(() => {
 })
 
 watch(
-  () => [props.photoId, props.lutId, props.intensity, props.width],
+  () => [props.photoId, props.lutId, props.intensity, props.width, settings.gridTextureSize],
   () => {
     loading.value = true
     void render()

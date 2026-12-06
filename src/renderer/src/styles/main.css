@@ -13,6 +13,7 @@
   --accent-soft: #1d3557;
   --danger: #ff6b6b;
   --ok: #4ec97f;
+  --warn: #e0a83c;
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
 }
 
@@ -30,6 +31,7 @@
   --accent-soft: #dbe8fb;
   --danger: #d64545;
   --ok: #2f9e5b;
+  --warn: #b07a12;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
 }
 
