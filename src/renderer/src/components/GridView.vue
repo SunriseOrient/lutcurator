@@ -13,7 +13,7 @@ const settings = useSettingsStore()
 const task = useTaskStore()
 
 const cellWidth = computed(
-  () => ({ small: 132, medium: 186, large: 268 })[settings.thumbDensity]
+  () => ({ small: 186, medium: 268, large: 368 })[settings.thumbDensity]
 )
 
 const columns = computed(() => `repeat(auto-fill, minmax(${cellWidth.value}px, 1fr))`)
@@ -52,7 +52,7 @@ const items = computed<Item[]>(() => {
       key: `lut-${lut.id}`,
       index,
       photoId: preview.basePhotoId,
-      lutId: lut.id,
+      lutId: preview.bypassLut ? null : lut.id,
       label: lut.name,
       sublabel: lut.size ? `${lut.size}³` : undefined,
       selected: false,
@@ -65,7 +65,7 @@ const items = computed<Item[]>(() => {
     key: `photo-${photo.id}`,
     index,
     photoId: photo.id,
-    lutId: preview.effectiveLutId,
+    lutId: preview.bypassLut ? null : preview.effectiveLutId,
     label: photo.name,
     selected: preview.selectedPhotoIds.includes(photo.id),
     active: preview.basePhotoId === photo.id,

@@ -6,6 +6,11 @@ import { getDb, closeDb } from './db'
 
 let mainWindow: BrowserWindow | null = null
 
+/** 自动化冒烟模式：固定窗口尺寸并自动截图退出 */
+function isSmoke(): boolean {
+  return !!process.env['LUTELIER_SMOKE'] || !!process.env['LUTELIER_SMOKE_STEPS_FILE']
+}
+
 /**
  * 冒烟验证：设置 LUTELIER_SMOKE=<png 输出路径> 后，窗口加载完成并等待若干秒
  * 自动截图并退出。配合 LUTELIER_SEED_PHOTO / LUTELIER_SEED_LUT 预置根目录，
@@ -58,7 +63,7 @@ function setupSmoke(): void {
   const delay = Number(process.env['LUTELIER_SMOKE_DELAY'] ?? 9000)
 
   mainWindow.webContents.once('did-finish-load', () => {
-    // 自动化截图时把窗口放到屏幕内，避免右侧内容/系统按钮落在屏幕外
+    // 自动化截图时固定窗口尺寸，避免右侧内容/系统按钮落在屏幕外
     try {
       mainWindow!.setBounds({ x: 0, y: 0, width: 1080, height: 700 })
       const b = mainWindow!.getBounds()
@@ -116,7 +121,11 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('ready-to-show', () => {
+    // 默认满屏（最大化）。自动化冒烟模式下保持固定尺寸以便截图。
+    if (!isSmoke()) mainWindow?.maximize()
+    mainWindow?.show()
+  })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url)

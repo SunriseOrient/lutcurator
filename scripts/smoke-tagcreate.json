@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async()=>{ const t=(await window.lutelier.tag.list()).data.map(x=>x.name); const btn=[...document.querySelectorAll('.tag-pane .mini')].pop(); btn.click(); await new Promise(r=>setTimeout(r,600)); const during=(await window.lutelier.tag.list()).data.map(x=>x.name); const inp=document.querySelector('.tag-edit'); const focused=document.activeElement===inp; inp&&inp.blur(); await new Promise(r=>setTimeout(r,800)); const after=(await window.lutelier.tag.list()).data.map(x=>x.name); return JSON.stringify({t,during,focused,after});})()",
+    "wait": 500,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-tag.png"
+  }
+]

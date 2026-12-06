@@ -45,6 +45,12 @@ export const usePreviewStore = defineStore('preview', {
     /** 弹窗内分割线位置 0..1 */
     split: 0.5,
 
+    /**
+     * 旁通：预览时不应用任何 LUT，只看原图。
+     * 仅影响预览，不影响导出——导出始终应用当前生效 LUT。
+     */
+    bypassLut: false,
+
     /** 网格投影缓存版本号：任何影响渲染的状态变化都 +1 */
     renderEpoch: 0,
 
@@ -208,6 +214,11 @@ export const usePreviewStore = defineStore('preview', {
         this.selectedPhotoIds = [photo.id]
         this.bump()
       }
+    },
+
+    toggleBypass(): void {
+      this.bypassLut = !this.bypassLut
+      this.bump()
     },
 
     setFocus(index: number, total: number): void {

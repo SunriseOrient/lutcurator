@@ -46,9 +46,11 @@ function startRename(id: number, name: string): void {
 
 async function commitRename(): Promise<void> {
   if (renameId.value == null) return
+  const id = renameId.value
   const name = renameText.value.trim()
-  if (name) await library.renameTag(renameId.value, name)
   renameId.value = null
+  // 留空表示放弃本次重命名，保留原名
+  if (name) await library.renameTag(id, name)
 }
 
 async function removeTag(id: number): Promise<void> {

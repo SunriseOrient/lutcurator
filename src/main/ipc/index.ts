@@ -319,6 +319,23 @@ export function registerIpc(win: BrowserWindow): void {
     }
   })
 
+  ipcMain.handle(IPC.tagCreate, (_e, payload: { name: string }) => {
+    try {
+      const db = getDb()
+      const base = payload.name.trim() || '新标签'
+      // 名称冲突时追加序号，保证每次都真正新建
+      let finalName = base
+      let i = 2
+      while (db.prepare('SELECT 1 FROM tag WHERE name = ?').get(finalName)) {
+        finalName = `${base} ${i++}`
+      }
+      const info = db.prepare('INSERT INTO tag (name) VALUES (?)').run(finalName)
+      return ok<Tag>({ id: Number(info.lastInsertRowid), name: finalName })
+    } catch (e) {
+      return mapErr(e)
+    }
+  })
+
   ipcMain.handle(IPC.tagRemove, (_e, payload: { id: number }) => {
     try {
       getDb().prepare('DELETE FROM tag WHERE id = ?').run(payload.id)

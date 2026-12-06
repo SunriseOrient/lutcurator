@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useLibraryStore } from '../stores/library'
 import { usePreviewStore } from '../stores/preview'
 import { useSettingsStore } from '../stores/settings'
@@ -38,6 +38,8 @@ function endPaneDrag(): void {
 
 const newTag = ref('')
 const addingTag = ref(false)
+/** 正在改名的新标签 id（点「+」时立即创建，输入框用于改名） */
+const editingTagId = ref<number | null>(null)
 
 const lutsByDir = computed(() => {
   const groups = new Map<string, typeof preview.filteredLuts>()
@@ -109,13 +111,51 @@ async function onDrop(targetId: number): Promise<void> {
   await library.reorderLuts(ids)
 }
 
-async function submitTag(): Promise<void> {
-  const name = newTag.value.trim()
+/**
+ * 点「+」：立即创建标签并进入改名状态。
+ * 标签先落地，输入框用于命名；失焦时若名称为空则删除这个刚建的标签。
+ */
+async function startAddTag(): Promise<void> {
+  if (addingTag.value) return
+  const tag = await library.createTag('新标签')
+  if (!tag) return
+  editingTagId.value = tag.id
   newTag.value = ''
+  addingTag.value = true
+  preview.toggleTag(tag.id)
+  // 输入框自动获得焦点，直接打字即可；未填写就离开则删除该标签
+  await nextTick()
+  tagInputEl?.focus()
+  tagInputEl?.select()
+}
+
+let tagInputEl: HTMLInputElement | null = null
+function setTagInput(el: unknown): void {
+  tagInputEl = (el as HTMLInputElement | null) ?? null
+}
+
+/** 结束改名：有名称则保存，空名称则删除该标签 */
+async function finishTagEdit(): Promise<void> {
+  if (!addingTag.value || editingTagId.value == null) return
+  const id = editingTagId.value
+  const name = newTag.value.trim()
   addingTag.value = false
-  if (!name) return
-  const tag = await library.createTag(name)
-  if (tag) preview.toggleTag(tag.id)
+  editingTagId.value = null
+  newTag.value = ''
+
+  if (name) {
+    await library.renameTag(id, name)
+    return
+  }
+  // 名称为空 → 删除刚创建的标签，并取消其筛选
+  if (preview.activeTagIds.includes(id)) preview.toggleTag(id)
+  await library.removeTag(id)
+}
+
+function cancelTag(): void {
+  addingTag.value = false
+  editingTagId.value = null
+  newTag.value = ''
 }
 </script>
 
@@ -141,6 +181,29 @@ async function submitTag(): Promise<void> {
     </section>
 
     <div class="resizer-h" title="拖动调整两个分区高度" @pointerdown="startPaneDrag" />
+
+    <!-- LUT 面板：顶部为旁通开关 -->
+    <div class="lut-toolbar">
+      <button
+        class="eye"
+        :class="{ off: preview.bypassLut }"
+        :title="preview.bypassLut ? '预览旁通中：点击恢复应用 LUT' : '旁通预览：只看原图，不影响导出'"
+        @click="preview.toggleBypass()"
+      >
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+          <path
+            d="M1.8 12S5.2 5.6 12 5.6 22.2 12 22.2 12 18.8 18.4 12 18.4 1.8 12 1.8 12Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linejoin="round"
+          />
+          <circle cx="12" cy="12" r="3.1" fill="currentColor" />
+        </svg>
+        <span class="eye-slash" />
+      </button>
+      <span class="eye-label">{{ preview.bypassLut ? '旁通' : '应用 LUT' }}</span>
+    </div>
 
     <!-- LUT 列表 -->
     <section
@@ -184,27 +247,30 @@ async function submitTag(): Promise<void> {
     <section class="pane tag-pane">
       <div class="pane-head">
         <span>标签</span>
-        <button class="mini" title="新建标签" @click="addingTag = !addingTag">+</button>
+        <button class="mini" title="新建标签" @click="startAddTag">+</button>
       </div>
       <div class="pane-body">
-        <div v-if="addingTag" class="tag-new">
-          <input
-            v-model="newTag"
-            placeholder="新标签名"
-            @keydown.enter="submitTag"
-            @keydown.esc="addingTag = false"
-          />
-        </div>
         <div class="tag-list">
-          <button
-            v-for="tag in library.tags"
-            :key="tag.id"
-            class="chip"
-            :class="{ on: preview.activeTagIds.includes(tag.id) }"
-            @click="preview.toggleTag(tag.id)"
-          >
-            {{ tag.name }}
-          </button>
+          <template v-for="tag in library.tags" :key="tag.id">
+            <input
+              v-if="editingTagId === tag.id"
+              :ref="setTagInput"
+              v-model="newTag"
+              class="tag-edit"
+              placeholder="标签名，留空则删除"
+              @keydown.enter="finishTagEdit"
+              @keydown.esc="cancelTag"
+              @blur="finishTagEdit"
+            />
+            <button
+              v-else
+              class="chip"
+              :class="{ on: preview.activeTagIds.includes(tag.id) }"
+              @click="preview.toggleTag(tag.id)"
+            >
+              {{ tag.name }}
+            </button>
+          </template>
           <button
             v-if="preview.activeTagIds.length > 0"
             class="chip add"
@@ -234,6 +300,57 @@ async function submitTag(): Promise<void> {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+.lut-toolbar {
+  height: 28px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line-soft);
+}
+.eye {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  transition: color 0.12s, background 0.12s;
+}
+.eye:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.eye.off {
+  color: var(--warn);
+}
+.eye-slash {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 50%;
+  height: 1.5px;
+  background: currentColor;
+  border-radius: 1px;
+  transform: rotate(-45deg) scaleX(0);
+  transform-origin: center;
+  transition: transform 0.12s;
+}
+.eye.off .eye-slash {
+  transform: rotate(-45deg) scaleX(1);
+}
+.eye-label {
+  font-size: 11px;
+  color: var(--text-dim-2);
+}
+.eye.off + .eye-label {
+  color: var(--warn);
 }
 
 .resizer-h {
@@ -373,16 +490,17 @@ async function submitTag(): Promise<void> {
 .tag-new {
   padding: 4px 6px;
 }
-.tag-new input {
-  width: 100%;
+.tag-edit {
+  width: 96px;
   background: var(--panel-2);
-  border: 1px solid var(--line);
+  border: 1px solid var(--accent);
   border-radius: 4px;
-  padding: 4px 8px;
-  font-size: 12px;
+  padding: 2px 7px;
+  font-size: 11px;
+  color: var(--text);
   outline: none;
 }
-.tag-new input:focus {
+.tag-edit:focus {
   border-color: var(--accent);
 }
 

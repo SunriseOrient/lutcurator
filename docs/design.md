@@ -79,20 +79,51 @@ export default defineConfig({
 
 ## 3. 进程模型与 IPC 契约
 
-### 3.1 安全基线
+### 3.1 安全基线与窗口外观
 
 ```ts
 // main/index.ts
 new BrowserWindow({
+  width: 1440,
+  height: 900,
+  minWidth: 1080,
+  minHeight: 680,
+  show: false,
+  backgroundColor: '#141418',
+  // 自绘标题栏，但保留系统的最小化 / 最大化 / 关闭按钮
+  titleBarStyle: 'hidden',
+  titleBarOverlay: { color: '#1b1b21', symbolColor: '#e7e7ee', height: 42 },
   webPreferences: {
-    preload: join(__dirname, '../preload/index.mjs'),
+    preload: join(__dirname, '../preload/index.js'),
     contextIsolation: true,
     nodeIntegration: false,
     sandbox: false,          // preload 需要 require('electron')
     webSecurity: true
   }
 })
+
+// 默认最大化启动；自动化冒烟模式除外（需要固定尺寸截图）
+mainWindow.on('ready-to-show', () => {
+  if (!isSmoke()) mainWindow.maximize()
+  mainWindow.show()
+})
 ```
+
+**自绘标题栏要点**
+
+- 标题栏整体加 `-webkit-app-region: drag`，内部按钮加 `no-drag`
+- 右侧预留 150px 给系统按钮（`titleBarOverlay` 绘制在窗口右上角）
+- 主题切换时通过 IPC `window:setOverlay` 同步按钮配色
+- 验证：`getBounds()` 与 `getContentBounds()` 应完全一致（说明窗口已无系统边框）
+
+**面板尺寸拖拽**
+
+| 分隔条 | 方向 | 范围 | 持久化键 |
+|---|---|---|---|
+| 左栏 ↔ 内容区 | 竖直 | 190–520 px | `settings.sidebarWidth` |
+| 照片目录 ↔ LUT | 水平 | 比例 0.2–0.8 | `settings.treePaneRatio` |
+
+拖动过程中直接改响应式状态（不落盘），`pointerup` 时写回设置。
 
 ### 3.2 IPC 通道清单
 
@@ -601,6 +632,7 @@ void main() {
 
 | 手段 | 说明 |
 |---|---|
+| **保持宽高比** | 着色器用 `uScale` 把四边形缩放到「contain」尺寸，剩余区域填充底色。照片比例与格子不一致时**留边而非拉伸**；网格格子比例由当前照片（或第一张照片）的真实比例决定 |
 | 单 WebGL 上下文 | 整个应用只有 1 个 WebGL2 上下文，彻底规避浏览器上下文上限与泄漏 |
 | 单元 2D canvas | 每个单元一个 2D canvas 承载贴图，随 DOM 布局自然滚动/缩放，无需手工同步 |
 | 每单元一次 draw | 绑定该单元的 LUT 纹理后 `drawArrays(TRIANGLE_STRIP, 0, 4)`，再转 ImageBitmap |
@@ -815,6 +847,43 @@ interface Task {
 - 失败：记录错误，继续下一个
 
 ### 6.7 前端状态与组件
+
+#### 旁通（预览不应用 LUT）
+
+```
+preview.bypassLut : boolean
+  ├─ GridView    → 单元的 lutId 传 null
+  ├─ CompareModal→ lutId 传 null
+  └─ 导出        → 不受影响，始终应用生效 LUT
+```
+
+旁通是**查看辅助**，不是导出语义，因此不参与导出链路。
+
+#### 标签新建流程
+
+```
+点「+」
+  → tag:create(name)          // 主进程保证名称唯一：冲突时追加序号
+  → editingTagId = 新标签 id，输入框自动聚焦
+  → 失焦 / 回车
+       名称非空 → tag:upsert 改名
+       名称为空 → tag:remove 删除该标签（并取消其筛选状态）
+```
+
+**为什么要先创建再改名**：如果「+」只是打开输入框，那么用户失焦时什么都不会发生，
+「删除」这个语义无从谈起。先落地再改名，才能让「留空 = 撤销这次新建」成立。
+主进程用独立的 `tag:create` 而不是复用 `tag:upsert`，避免同名时复用了旧标签，
+否则「留空删除」会误删一个早已存在的同名标签。
+
+#### 缩略图密度
+
+| 档位 | 单元宽度 |
+|---|---|
+| 小 | 186 px |
+| 标准 | 268 px |
+| 大 | 368 px |
+
+格子高度按照片真实比例推导，不写死。
 
 **Pinia store 划分**
 

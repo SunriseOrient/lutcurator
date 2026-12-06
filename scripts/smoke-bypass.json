@@ -1,0 +1,17 @@
+[
+  {
+    "js": "(async()=>{const c=[...document.querySelectorAll('.cell canvas')]; return JSON.stringify({cells:c.length, firstSize: c[0]? c[0].width+'x'+c[0].height : 'n/a'});})()",
+    "wait": 300,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-x.png"
+  },
+  {
+    "js": "document.querySelector('.eye')?.click()",
+    "wait": 2000,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-bypass.png"
+  },
+  {
+    "js": "(async()=>{const c=[...document.querySelectorAll('.cell canvas')]; return JSON.stringify({bypassLabel: document.querySelector('.eye-label')?.textContent, firstSize: c[0]? c[0].width+'x'+c[0].height : 'n/a'});})()",
+    "wait": 200,
+    "out": "E:/CodeRepository/GitHub/lutcurator/docs/mockups/smoke-bypass2.png"
+  }
+]

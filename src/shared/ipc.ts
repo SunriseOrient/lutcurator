@@ -18,6 +18,7 @@ export const IPC = {
 
   tagList: 'tag:list',
   tagUpsert: 'tag:upsert',
+  tagCreate: 'tag:create',
   tagRemove: 'tag:remove',
 
   exportRun: 'export:run',

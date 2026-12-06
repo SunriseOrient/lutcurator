@@ -55,6 +55,8 @@ const api = {
     list: (): Promise<IpcResult<Tag[]>> => ipcRenderer.invoke(IPC.tagList),
     upsert: (name: string, id?: number): Promise<IpcResult<Tag>> =>
       ipcRenderer.invoke(IPC.tagUpsert, { name, id }),
+    create: (name: string): Promise<IpcResult<Tag>> =>
+      ipcRenderer.invoke(IPC.tagCreate, { name }),
     remove: (id: number): Promise<IpcResult<boolean>> => ipcRenderer.invoke(IPC.tagRemove, { id })
   },
   exporter: {

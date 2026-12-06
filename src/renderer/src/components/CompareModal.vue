@@ -79,7 +79,7 @@ function draw(): boolean {
   return paintToCanvas(canvas, {
     photoId: photo.value.id,
     photoSize: MODAL_TEXTURE_SIZE,
-    lutId: lut.value.id,
+    lutId: preview.bypassLut ? null : lut.value.id,
     intensity: preview.intensity,
     split: preview.split,
     width: w,
@@ -204,7 +204,7 @@ watch(
 
 // 强度变化（滑杆或快捷键）统一由这里触发重绘
 watch(
-  () => preview.intensity,
+  () => [preview.intensity, preview.bypassLut],
   () => draw()
 )
 </script>

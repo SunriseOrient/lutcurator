@@ -222,8 +222,13 @@ export const useLibraryStore = defineStore('library', {
 
     /* ---- 标签 ---- */
 
+    /**
+     * 新建标签。名称冲突时自动追加序号，保证每次都真正新建一条，
+     * 避免「新建 → 失焦为空 → 删除」误删同名旧标签。
+     */
     async createTag(name: string): Promise<Tag | null> {
-      const res = await window.lutelier.tag.upsert(name)
+      const base = name.trim() || '新标签'
+      const res = await window.lutelier.tag.create(base)
       if (!res.ok) return null
       await this.reloadTags()
       return res.data
