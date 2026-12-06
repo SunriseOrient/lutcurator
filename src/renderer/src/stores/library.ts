@@ -93,12 +93,13 @@ export const useLibraryStore = defineStore('library', {
       if (res.ok) this.luts = res.data
     },
 
-    async addRoot(paths: string[], kind: 'photo' | 'lut'): Promise<void> {
+    async addRoot(paths: string[], kind: 'photo' | 'lut'): Promise<RootInfo[]> {
       const res = await window.lutelier.dir.add(paths, kind)
       if (!res.ok) throw new Error(res.message)
       await this.reloadRoots()
       if (kind === 'lut') await this.reloadLuts()
       else if (res.data[0]) await this.openDir(res.data[0].path)
+      return res.data
     },
 
     async removeRoot(rootId: number): Promise<void> {
@@ -109,9 +110,13 @@ export const useLibraryStore = defineStore('library', {
     },
 
     async scanAll(): Promise<number[]> {
-      const ids = this.roots.map((r) => r.id)
-      if (ids.length === 0) return []
-      const res = await window.lutelier.dir.scan(ids)
+      return this.scanRoots(this.roots.map((r) => r.id))
+    },
+
+    /** 扫描指定根目录；索引完成事件由 App 统一监听并刷新列表 */
+    async scanRoots(rootIds: number[]): Promise<number[]> {
+      if (rootIds.length === 0) return []
+      const res = await window.lutelier.dir.scan(rootIds)
       if (!res.ok) throw new Error(res.message)
       return [res.data.taskId]
     },

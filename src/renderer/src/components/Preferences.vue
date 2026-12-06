@@ -3,12 +3,14 @@ import { computed, ref } from 'vue'
 import type { AppSettings, ExportFormat, OverwritePolicy } from '@shared/types'
 import { useLibraryStore } from '../stores/library'
 import { useSettingsStore } from '../stores/settings'
+import { useTaskStore } from '../stores/task'
 import CloseButton from './CloseButton.vue'
 
 const emit = defineEmits<{ close: [] }>()
 
 const library = useLibraryStore()
 const settings = useSettingsStore()
+const task = useTaskStore()
 
 const renameId = ref<number | null>(null)
 const renameText = ref('')
@@ -34,9 +36,19 @@ async function patchExport(partial: Parameters<typeof settings.patchExport>[0]):
 
 async function addRoot(kind: 'photo' | 'lut'): Promise<void> {
   const res = await window.lutelier.dir.pick(kind)
-  if (!res.ok || res.data.length === 0) return
-  await library.addRoot(res.data, kind)
-  if (kind === 'photo') await library.buildPhotoTree()
+  if (!res.ok) {
+    task.toast(res.message, 'error')
+    return
+  }
+  if (res.data.length === 0) return
+  try {
+    const added = await library.addRoot(res.data, kind)
+    if (kind === 'photo') await library.buildPhotoTree()
+    // 新目录必须扫描后才会有照片 / LUT 进入库，否则列表始终为空
+    await library.scanRoots(added.map((r) => r.id))
+  } catch (e) {
+    task.toast(e instanceof Error ? e.message : String(e), 'error')
+  }
 }
 
 async function removeRoot(id: number, kind: 'photo' | 'lut'): Promise<void> {
