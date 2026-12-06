@@ -19,12 +19,9 @@ win:
   icon: resources/icon.ico
   target:
     - nsis
-    - portable
   artifactName: ${productName}-${version}-${arch}.${ext}
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   shortcutName: LUTelier
-portable:
-  artifactName: ${productName}-${version}-portable.${ext}
