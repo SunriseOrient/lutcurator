@@ -16,6 +16,7 @@ asarUnpack:
   - node_modules/sharp/**
   - node_modules/@img/**
 win:
+  icon: resources/icon.ico
   target:
     - nsis
     - portable

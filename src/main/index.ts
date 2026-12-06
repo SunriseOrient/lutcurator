@@ -105,6 +105,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#141418',
     title: 'LUTelier',
+    icon: join(__dirname, '../../resources/icon.png'),
     autoHideMenuBar: true,
     // 自绘标题栏，但保留系统的最小化 / 最大化 / 关闭按钮
     titleBarStyle: 'hidden',

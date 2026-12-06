@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#181820" />
+      <stop offset="0.55" stop-color="#101016" />
+      <stop offset="1" stop-color="#0a0a0e" />
+    </linearGradient>
+
+    <radialGradient id="glowTeal" cx="0.28" cy="0.24" r="0.58">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity="0.22" />
+      <stop offset="0.55" stop-color="#2dd4bf" stop-opacity="0.06" />
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowWarm" cx="0.74" cy="0.74" r="0.62">
+      <stop offset="0" stop-color="#ff7a59" stop-opacity="0.26" />
+      <stop offset="0.55" stop-color="#ff7a59" stop-opacity="0.07" />
+      <stop offset="1" stop-color="#ff7a59" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="ground" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.55" />
+      <stop offset="0.62" stop-color="#000000" stop-opacity="0.2" />
+      <stop offset="1" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="topFace" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#fff6e6" />
+      <stop offset="0.45" stop-color="#ffd99b" />
+      <stop offset="1" stop-color="#ffb064" />
+    </linearGradient>
+    <linearGradient id="leftFace" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#43e6d4" />
+      <stop offset="0.5" stop-color="#28a6ea" />
+      <stop offset="1" stop-color="#3b62e8" />
+    </linearGradient>
+    <linearGradient id="rightFace" x1="0.05" y1="0" x2="0.95" y2="1">
+      <stop offset="0" stop-color="#ffa05c" />
+      <stop offset="0.48" stop-color="#f8577f" />
+      <stop offset="1" stop-color="#b93aa4" />
+    </linearGradient>
+
+    <linearGradient id="edgeLight" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62" />
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.1" />
+    </linearGradient>
+    <linearGradient id="topSheen" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.08" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <!-- 底板 -->
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)" />
+  <rect width="1024" height="1024" rx="228" fill="url(#glowTeal)" />
+  <rect width="1024" height="1024" rx="228" fill="url(#glowWarm)" />
+  <rect
+    x="2"
+    y="2"
+    width="1020"
+    height="1020"
+    rx="226"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.08"
+    stroke-width="3"
+  />
+
+  <!-- 立方体在地面上的柔和投影 -->
+  <ellipse cx="512" cy="846" rx="268" ry="54" fill="url(#ground)" />
+
+  <!-- 立方体三个可见面 -->
+  <polygon points="512,228 766,374 512,520 258,374" fill="url(#topFace)" />
+  <polygon points="258,374 512,520 512,812 258,666" fill="url(#leftFace)" />
+  <polygon points="512,520 766,374 766,666 512,812" fill="url(#rightFace)" />
+
+  <!-- 顶面高光 -->
+  <polygon points="512,228 766,374 512,520 258,374" fill="url(#topSheen)" opacity="0.5" />
+
+  <!-- LUT 网格：顶面 -->
+  <g stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.4" stroke-linecap="round">
+    <line x1="448.5" y1="264.5" x2="702.5" y2="410.5" />
+    <line x1="385" y1="301" x2="639" y2="447" />
+    <line x1="321.5" y1="337.5" x2="575.5" y2="483.5" />
+    <line x1="575.5" y1="264.5" x2="321.5" y2="410.5" />
+    <line x1="639" y1="301" x2="385" y2="447" />
+    <line x1="702.5" y1="337.5" x2="448.5" y2="483.5" />
+  </g>
+
+  <!-- LUT 网格：左面 -->
+  <g stroke="#ffffff" stroke-opacity="0.14" stroke-width="2.2" stroke-linecap="round">
+    <line x1="258" y1="447" x2="512" y2="593" />
+    <line x1="258" y1="520" x2="512" y2="666" />
+    <line x1="258" y1="593" x2="512" y2="739" />
+    <line x1="321.5" y1="410.5" x2="321.5" y2="702.5" />
+    <line x1="385" y1="447" x2="385" y2="739" />
+    <line x1="448.5" y1="483.5" x2="448.5" y2="775.5" />
+  </g>
+
+  <!-- LUT 网格：右面 -->
+  <g stroke="#ffffff" stroke-opacity="0.14" stroke-width="2.2" stroke-linecap="round">
+    <line x1="512" y1="593" x2="766" y2="447" />
+    <line x1="512" y1="666" x2="766" y2="520" />
+    <line x1="512" y1="739" x2="766" y2="593" />
+    <line x1="575.5" y1="483.5" x2="575.5" y2="775.5" />
+    <line x1="639" y1="447" x2="639" y2="739" />
+    <line x1="702.5" y1="410.5" x2="702.5" y2="702.5" />
+  </g>
+
+  <!-- 玻璃棱边 -->
+  <g fill="none" stroke="url(#edgeLight)" stroke-width="3" stroke-linejoin="round">
+    <path d="M512 228 766 374 766 666 512 812 258 666 258 374 Z" />
+    <path d="M258 374 512 520 766 374" />
+    <path d="M512 520 512 812" />
+  </g>
+</svg>
