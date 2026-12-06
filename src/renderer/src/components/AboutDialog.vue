@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import type { AppInfo } from '@shared/types'
-import { APP_NAME, APP_RELEASES_URL } from '@shared/app-info'
+import { APP_NAME } from '@shared/app-info'
 import logoUrl from '../assets/logo.svg'
 import CloseButton from './CloseButton.vue'
 
@@ -13,10 +13,6 @@ onMounted(async () => {
   const res = await window.lutelier.app.info()
   if (res.ok) info.value = res.data
 })
-
-function openReleases(): void {
-  void window.lutelier.shell.openExternal(info.value?.releasesUrl ?? APP_RELEASES_URL)
-}
 </script>
 
 <template>
@@ -44,7 +40,6 @@ function openReleases(): void {
           </div>
         </dl>
 
-        <button class="releases" @click="openReleases">查看更新日志</button>
         <p class="copyright">Copyright © 2026 {{ info?.author ?? '' }}</p>
       </div>
     </div>
@@ -133,16 +128,6 @@ function openReleases(): void {
 }
 .mono {
   font-family: Consolas, 'Courier New', monospace;
-}
-.releases {
-  margin-top: 16px;
-  font-size: 12px;
-  color: var(--accent);
-  padding: 2px 4px;
-  border-radius: 4px;
-}
-.releases:hover {
-  background: var(--accent-soft);
 }
 .copyright {
   margin-top: 14px;
