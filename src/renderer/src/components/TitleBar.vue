@@ -6,7 +6,10 @@ defineEmits<{ export: []; prefs: [] }>()
 
 <template>
   <header class="titlebar">
-    <div class="logo">LUTelier</div>
+    <div class="logo">
+      <span class="logo-mark" aria-hidden="true" />
+      <span>LUTelier</span>
+    </div>
     <div class="seg">
       <button
         class="seg-btn"
@@ -61,9 +64,22 @@ defineEmits<{ export: []; prefs: [] }>()
   -webkit-app-region: no-drag;
 }
 .logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 700;
   letter-spacing: 0.02em;
   font-size: 14px;
+}
+/* 图形来自 docs/photo.svg（构建用副本在 assets/photo.svg）。
+   作为遮罩 + currentColor：暗色主题下变白，亮色主题下变黑。 */
+.logo-mark {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask: url('../assets/photo.svg') center / contain no-repeat;
+  mask: url('../assets/photo.svg') center / contain no-repeat;
 }
 .seg {
   display: flex;

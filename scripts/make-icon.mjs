@@ -1,7 +1,11 @@
 /**
- * 从 resources/icon.svg 生成应用图标：
+ * 从 docs/photo.svg 生成应用图标：
+ *   resources/icon.svg  组合后的矢量图标（黑底 + 白色照片图形）
  *   resources/icon.png  1024×1024，供 Linux/打包使用
  *   resources/icon.ico  Windows 多尺寸图标
+ *
+ * 应用图标使用固定黑底 + 白图形，保证在亮色/暗色任务栏上都可见；
+ * 界面内的同一图形由 photo.svg 作为 CSS mask + currentColor 渲染，跟随主题变色。
  *
  * 用法：node scripts/make-icon.mjs
  */
@@ -11,7 +15,24 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const svg = readFileSync(join(root, 'resources/icon.svg'))
+
+const source = readFileSync(join(root, 'docs/photo.svg'), 'utf8')
+const inner = source
+  .replace(/^[\s\S]*?<svg[^>]*>/, '')
+  .replace(/<\/svg>[\s\S]*$/, '')
+  .replace(/\sfill="[^"]*"/g, '')
+
+const SCALE = 0.68
+const OFFSET = ((1024 - 1024 * SCALE) / 2).toFixed(2)
+
+const composed = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="232" fill="#0a0a0b" />
+  <g transform="translate(${OFFSET} ${OFFSET}) scale(${SCALE})" fill="#f4f3ef">${inner}</g>
+</svg>
+`
+
+writeFileSync(join(root, 'resources/icon.svg'), composed)
+const svg = Buffer.from(composed)
 
 async function render(size) {
   return sharp(svg)
