@@ -2,13 +2,13 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { ensurePhoto, ensureLut, paintToCanvas } from '../gl/engine'
 import { useSettingsStore } from '../stores/settings'
+import StarRating from './StarRating.vue'
 
 const props = defineProps<{
   photoId: number | null
   lutId: number | null
   intensity: number
   label: string
-  sublabel?: string
   selected: boolean
   active: boolean
   focused?: boolean
@@ -19,9 +19,13 @@ const props = defineProps<{
   thumbHeight?: number
   /** 状态点颜色：'ok' | 'warn' | 'error' */
   status?: 'ok' | 'warn' | 'error'
+  /** 0–5 星 */
+  rating: number
+  /** 无效/缺失的 LUT：显示星级但禁止点击 */
+  ratingDisabled?: boolean
 }>()
 
-const emit = defineEmits<{ open: [event: MouseEvent] }>()
+const emit = defineEmits<{ open: [event: MouseEvent]; rate: [value: number] }>()
 
 const settings = useSettingsStore()
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -122,7 +126,11 @@ watch(
     <div class="caption">
       <span class="dot" :class="status ?? 'ok'" />
       <span class="label">{{ label }}</span>
-      <span v-if="sublabel" class="sublabel">{{ sublabel }}</span>
+      <StarRating
+        :model-value="rating"
+        :disabled="ratingDisabled"
+        @update:model-value="emit('rate', $event)"
+      />
     </div>
   </div>
 </template>
@@ -211,10 +219,5 @@ watch(
 }
 .cell.active .label {
   color: var(--text);
-}
-.sublabel {
-  font-size: 10px;
-  color: var(--text-dim-2);
-  flex: none;
 }
 </style>

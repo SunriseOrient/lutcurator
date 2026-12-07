@@ -61,6 +61,8 @@ export async function scanRoot(
 
   const targets = files.filter(isSupported)
   setTotal(task, targets.length)
+  // 一个任务会依次处理多个根目录：每个根目录重新计数，避免 done 累加导致 >100%
+  task.done = 0
   reportProgress(task, '准备扫描…', true)
 
   if (root.kind === 'lut') {

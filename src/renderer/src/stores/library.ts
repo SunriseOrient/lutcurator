@@ -265,6 +265,48 @@ export const useLibraryStore = defineStore('library', {
     async setLutTags(lutId: number, tagIds: number[]): Promise<void> {
       await window.lutelier.lut.setTags(lutId, tagIds)
       await this.reloadLuts()
+    },
+
+    /* ---- 评分 ---- */
+
+    async setLutRating(lutId: number, rating: number): Promise<void> {
+      const lut = this.luts.find((l) => l.id === lutId)
+      const prev = lut?.rating
+      if (lut) lut.rating = rating
+      try {
+        const res = await window.lutelier.lut.setRating(lutId, rating)
+        if (!res.ok) throw new Error(res.message)
+      } catch {
+        if (lut && prev != null) lut.rating = prev
+        return
+      }
+      // 按评分排序时本地顺序已失效，重新拉取
+      if (this.lutSort === 'rating') await this.reloadLuts()
+    },
+
+    async setPhotoRating(ids: number[], rating: number): Promise<void> {
+      if (ids.length === 0) return
+      // 复制为普通数组再跨进程：Pinia 的响应式代理无法被稳定克隆
+      const photoIds = Array.from(ids)
+      const target = new Set(photoIds)
+      const prev = new Map<number, number>()
+      for (const p of this.photos) {
+        if (target.has(p.id)) {
+          prev.set(p.id, p.rating)
+          p.rating = rating
+        }
+      }
+      try {
+        const res = await window.lutelier.photo.setRating(photoIds, rating)
+        if (!res.ok) throw new Error(res.message)
+      } catch {
+        for (const p of this.photos) {
+          const old = prev.get(p.id)
+          if (old != null) p.rating = old
+        }
+        return
+      }
+      if (this.photoSort === 'rating') await this.refreshPhotos()
     }
   }
 })

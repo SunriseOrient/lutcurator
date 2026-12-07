@@ -109,11 +109,18 @@ describe.skipIf(!sqliteUsable)('扫描器', () => {
     rmSync(dataDir, { recursive: true, force: true })
   })
 
-  it('新库包含 lut.mtime / lut.size 列', () => {
-    const cols = getDb().prepare('PRAGMA table_info(lut)').all() as Array<{ name: string }>
-    const names = cols.map((c) => c.name)
-    expect(names).toContain('mtime')
-    expect(names).toContain('size')
+  it('新库包含 mtime / size / rating 列', () => {
+    const db = getDb()
+    const lutCols = (db.prepare('PRAGMA table_info(lut)').all() as Array<{ name: string }>).map(
+      (c) => c.name
+    )
+    expect(lutCols).toContain('mtime')
+    expect(lutCols).toContain('size')
+    expect(lutCols).toContain('rating')
+    const photoCols = (
+      db.prepare('PRAGMA table_info(photo)').all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(photoCols).toContain('rating')
   })
 
   it('照片根目录一次扫描入库，并登记目录树', async () => {
@@ -182,7 +189,35 @@ describe.skipIf(!sqliteUsable)('扫描器', () => {
     expect(second.updated).toBe(0)
   })
 
-  it('listLuts 一次查询带回标签', () => {
+  it('评分在重新扫描后保留', async () => {
+    const db = getDb()
+    const lutId = (db.prepare('SELECT id FROM lut LIMIT 1').get() as { id: number }).id
+    const photoId = (db.prepare('SELECT id FROM photo LIMIT 1').get() as { id: number }).id
+    expect(
+      (db.prepare('SELECT rating FROM lut WHERE id = ?').get(lutId) as { rating: number }).rating
+    ).toBe(0)
+    db.prepare('UPDATE lut SET rating = 4 WHERE id = ?').run(lutId)
+    db.prepare('UPDATE photo SET rating = 3 WHERE id = ?').run(photoId)
+
+    const lutRootId = (
+      db.prepare('SELECT id FROM root WHERE path = ?').get(lutRoot) as { id: number }
+    ).id
+    const photoRootId = (
+      db.prepare('SELECT id FROM root WHERE path = ?').get(photoRoot) as { id: number }
+    ).id
+    await scan(lutRootId)
+    await scan(photoRootId)
+
+    expect(
+      (db.prepare('SELECT rating FROM lut WHERE id = ?').get(lutId) as { rating: number }).rating
+    ).toBe(4)
+    expect(
+      (db.prepare('SELECT rating FROM photo WHERE id = ?').get(photoId) as { rating: number })
+        .rating
+    ).toBe(3)
+  })
+
+  it('listLuts 一次查询带回标签与评分', () => {
     const db = getDb()
     const lutId = (db.prepare('SELECT id FROM lut LIMIT 1').get() as { id: number }).id
     const tag = db.prepare('INSERT INTO tag (name) VALUES (?)').run('胶片')
@@ -194,5 +229,6 @@ describe.skipIf(!sqliteUsable)('扫描器', () => {
     const luts = listLuts({})
     const hit = luts.find((l) => l.id === lutId)
     expect(hit?.tagIds).toEqual([Number(tag.lastInsertRowid)])
+    expect(typeof hit?.rating).toBe('number')
   })
 })

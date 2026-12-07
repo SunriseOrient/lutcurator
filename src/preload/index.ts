@@ -49,7 +49,9 @@ const api = {
     touch: (lutId: number): Promise<IpcResult<boolean>> =>
       ipcRenderer.invoke(IPC.lutTouch, { lutId }),
     reorder: (orderedIds: number[]): Promise<IpcResult<boolean>> =>
-      ipcRenderer.invoke(IPC.lutReorder, { orderedIds })
+      ipcRenderer.invoke(IPC.lutReorder, { orderedIds }),
+    setRating: (lutId: number, rating: number): Promise<IpcResult<boolean>> =>
+      ipcRenderer.invoke(IPC.lutSetRating, { lutId, rating })
   },
   photo: {
     list: (opts: {
@@ -59,7 +61,9 @@ const api = {
       lite?: boolean
     }): Promise<IpcResult<PhotoMeta[]>> => ipcRenderer.invoke(IPC.photoList, opts),
     preview: (photoId: number, maxSize: number): Promise<IpcResult<{ width: number; height: number; data: ArrayBuffer }>> =>
-      ipcRenderer.invoke(IPC.photoPreview, { photoId, maxSize })
+      ipcRenderer.invoke(IPC.photoPreview, { photoId, maxSize }),
+    setRating: (photoIds: number[], rating: number): Promise<IpcResult<boolean>> =>
+      ipcRenderer.invoke(IPC.photoSetRating, { photoIds, rating })
   },
   tag: {
     list: (): Promise<IpcResult<Tag[]>> => ipcRenderer.invoke(IPC.tagList),

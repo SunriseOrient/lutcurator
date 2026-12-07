@@ -39,6 +39,8 @@ export interface LutMeta {
   tagIds: number[]
   createdAt: number
   lastUsedAt: number | null
+  /** 0–5 星，0 表示未评分 */
+  rating: number
 }
 
 export interface LutData {
@@ -61,6 +63,8 @@ export interface PhotoMeta {
   mtime: number
   size: number
   exif?: PhotoExif
+  /** 0–5 星，0 表示未评分 */
+  rating: number
 }
 
 export interface PhotoExif {
@@ -134,8 +138,8 @@ export interface ExportRequest {
   options: ExportOptions
 }
 
-export type LutSort = 'name' | 'createdAt' | 'lastUsedAt' | 'custom'
-export type PhotoSort = 'takenAt' | 'name' | 'addedAt'
+export type LutSort = 'name' | 'createdAt' | 'lastUsedAt' | 'custom' | 'rating'
+export type PhotoSort = 'takenAt' | 'name' | 'addedAt' | 'rating'
 
 export interface AppSettings {
   theme: 'dark' | 'light'

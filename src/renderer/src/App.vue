@@ -152,7 +152,7 @@ function openFocused(): void {
     if (lut) preview.openCompare(lut.id)
     return
   }
-  const photo = library.photos[index]
+  const photo = preview.filteredPhotos[index]
   if (!photo) return
   preview.setBasePhoto(photo.id)
   preview.togglePhotoSelection(photo.id, 'single')
@@ -221,7 +221,7 @@ function onGlobalKey(e: KeyboardEvent): void {
         e.preventDefault()
         const next = Math.min(preview.focusIndex + 1, Math.max(0, total - 1))
         preview.setFocus(next, total)
-        const photo = library.photos[next]
+        const photo = preview.filteredPhotos[next]
         if (photo) {
           preview.setBasePhoto(photo.id)
           preview.togglePhotoSelection(photo.id, 'single')

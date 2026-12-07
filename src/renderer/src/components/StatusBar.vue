@@ -31,7 +31,14 @@ const kindLabel = computed(() => {
 const selectionText = computed(() => {
   if (preview.mode !== 'photo') return ''
   if (preview.selectedPhotoIds.length === 0) return ''
-  return `已选 ${preview.selectedPhotoIds.length} / ${library.photos.length}`
+  return `已选 ${preview.selectedPhotoIds.length} / ${preview.filteredPhotos.length}`
+})
+
+const photoSummary = computed(() => {
+  if (preview.photoRatingFilter.length > 0) {
+    return `筛选后 ${preview.filteredPhotos.length} / 共 ${library.photos.length} 张照片`
+  }
+  return `${library.photos.length} 张照片`
 })
 </script>
 
@@ -39,7 +46,7 @@ const selectionText = computed(() => {
   <footer class="statusbar">
     <span class="stat">{{ library.luts.length }} 个 LUT</span>
     <span class="sep">·</span>
-    <span class="stat">{{ library.photos.length }} 张照片</span>
+    <span class="stat">{{ photoSummary }}</span>
     <span v-if="selectionText" class="sep">·</span>
     <span v-if="selectionText" class="stat strong">{{ selectionText }}</span>
 

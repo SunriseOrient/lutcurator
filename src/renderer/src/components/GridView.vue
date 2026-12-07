@@ -39,7 +39,7 @@ const cellAspect = computed(() => {
     const p = preview.basePhoto
     return pick(p?.width, p?.height)
   }
-  const first = library.photos[0]
+  const first = preview.filteredPhotos[0]
   return pick(first?.width, first?.height)
 })
 
@@ -51,8 +51,11 @@ interface Item {
   /** LUT 浏览模式下的 LUT id；相片浏览模式为 null */
   lutId: number | null
   label: string
-  sublabel?: string
   status: 'ok' | 'warn' | 'error'
+  /** 0–5 星 */
+  rating: number
+  /** 无效/缺失的 LUT 只显示星级、禁止点击 */
+  ratingDisabled: boolean
   /** 该项自身的宽高比 */
   aspect: number
 }
@@ -71,19 +74,22 @@ const items = computed<Item[]>(() => {
       photoId: null,
       lutId: lut.id,
       label: lut.name,
-      sublabel: lut.size ? `${lut.size}³` : undefined,
       status:
         lut.status === 'valid' ? 'ok' : lut.status === 'missing' ? 'warn' : ('error' as const),
+      rating: lut.rating,
+      ratingDisabled: lut.status !== 'valid',
       aspect
     }))
   }
-  return library.photos.map((photo, index) => ({
+  return preview.filteredPhotos.map((photo, index) => ({
     key: `photo-${photo.id}`,
     index,
     photoId: photo.id,
     lutId: null,
     label: photo.name,
     status: 'ok' as const,
+    rating: photo.rating,
+    ratingDisabled: false,
     aspect: photoAspect(photo.width, photo.height)
   }))
 })
@@ -115,6 +121,22 @@ function cellSelected(item: Item): boolean {
     item.photoId != null &&
     preview.selectedPhotoSet.has(item.photoId)
   )
+}
+
+/** 卡片上点星级：LUT 单条；照片在多选状态下批量评分 */
+function onRate(item: Item, value: number): void {
+  if (preview.mode === 'lut') {
+    if (item.lutId != null && !item.ratingDisabled) {
+      void library.setLutRating(item.lutId, value)
+    }
+    return
+  }
+  if (item.photoId == null) return
+  const ids =
+    preview.selectedPhotoIds.length > 0 && preview.selectedPhotoSet.has(item.photoId)
+      ? preview.selectedPhotoIds
+      : [item.photoId]
+  void library.setPhotoRating(ids, value).then(() => preview.prunePhotoSelection())
 }
 
 /**
@@ -397,11 +419,12 @@ watch(
 const emptyText = computed(() => {
   if (preview.mode === 'lut') {
     if (library.luts.length === 0) return '还没有 LUT。请在左栏添加 LUT 目录。'
-    if (preview.filteredLuts.length === 0) return '当前标签筛选下没有 LUT。'
+    if (preview.filteredLuts.length === 0) return '当前筛选下没有 LUT。'
     if (preview.basePhotoId == null) return '请在左栏照片树中选择一张照片作为底图。'
     return '暂无内容'
   }
   if (library.photos.length === 0) return '当前目录下没有照片。'
+  if (preview.filteredPhotos.length === 0) return '当前评分筛选下没有照片。'
   return '暂无内容'
 })
 
@@ -428,10 +451,15 @@ function onOpen(item: Item, ev: MouseEvent): void {
   }
 }
 
-// 数据变化后补一次测量（例如从空列表切换到有数据）
+// 数据变化后补一次测量（例如从空列表切换到有数据），并夹取键盘焦点
 watch(
   () => items.value.length,
-  () => void nextTick(() => scheduleMeasure())
+  (total) => {
+    if (preview.focusIndex >= total) {
+      preview.setFocus(Math.max(0, total - 1), total)
+    }
+    void nextTick(() => scheduleMeasure())
+  }
 )
 </script>
 
@@ -458,7 +486,6 @@ watch(
           :lut-id="cellLutId(cell.item)"
           :intensity="preview.intensity"
           :label="cell.item.label"
-          :sublabel="cell.item.sublabel"
           :selected="cellSelected(cell.item)"
           :active="cellActive(cell.item)"
           :focused="preview.focusIndex === cell.item.index"
@@ -466,6 +493,9 @@ watch(
           :aspect="cell.item.aspect"
           :thumb-height="cell.height"
           :status="cell.item.status"
+          :rating="cell.item.rating"
+          :rating-disabled="cell.item.ratingDisabled"
+          @rate="onRate(cell.item, $event)"
           @open="onOpen(cell.item, $event)"
         />
       </div>

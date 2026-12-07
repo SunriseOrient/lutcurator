@@ -184,6 +184,7 @@ interface PhotoRow {
   width: number | null
   height: number | null
   exif: string | null
+  rating: number
 }
 
 export function listPhotos(opts: {
@@ -218,12 +219,14 @@ export function listPhotos(opts: {
     orderSql = 'ORDER BY p.mtime ASC'
   } else if (opts.sort === 'addedAt') {
     orderSql = 'ORDER BY p.indexed_at DESC'
+  } else if (opts.sort === 'rating') {
+    orderSql = 'ORDER BY p.rating DESC, p.name COLLATE NOCASE ASC'
   }
 
   // 显式列：避免 SELECT * 把无关列带进跨进程传输
-  const columns = opts.lite
-    ? 'p.id, p.root_id, p.path, p.dir_path, p.name, p.ext, p.mtime, p.size, p.width, p.height'
-    : 'p.id, p.root_id, p.path, p.dir_path, p.name, p.ext, p.mtime, p.size, p.width, p.height, p.exif'
+  const base =
+    'p.id, p.root_id, p.path, p.dir_path, p.name, p.ext, p.mtime, p.size, p.width, p.height, p.rating'
+  const columns = opts.lite ? base : `${base}, p.exif`
   const rows = db
     .prepare(`SELECT ${columns} FROM photo p ${whereSql} ${orderSql}`)
     .all(...params) as PhotoRow[]
@@ -247,8 +250,21 @@ function rowToPhoto(r: PhotoRow, withExif: boolean): PhotoMeta {
     height: r.height ?? 0,
     mtime: r.mtime,
     size: r.size,
-    exif: withExif && r.exif ? (JSON.parse(r.exif) as PhotoExif) : undefined
+    exif: withExif && r.exif ? (JSON.parse(r.exif) as PhotoExif) : undefined,
+    rating: r.rating ?? 0
   }
+}
+
+/** 0–5 星；0 表示清除评分。支持多张照片批量设置。 */
+export function setPhotoRating(photoIds: number[], rating: number): void {
+  if (photoIds.length === 0) return
+  const value = Math.min(5, Math.max(0, Math.round(rating)))
+  const db = getDb()
+  const update = db.prepare('UPDATE photo SET rating = ? WHERE id = ?')
+  const tx = db.transaction(() => {
+    for (const id of photoIds) update.run(value, id)
+  })
+  tx()
 }
 
 function sep(): string {

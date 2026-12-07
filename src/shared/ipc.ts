@@ -12,9 +12,11 @@ export const IPC = {
   lutSetTags: 'lut:setTags',
   lutTouch: 'lut:touch',
   lutReorder: 'lut:reorder',
+  lutSetRating: 'lut:setRating',
 
   photoList: 'photo:list',
   photoPreview: 'photo:preview',
+  photoSetRating: 'photo:setRating',
 
   tagList: 'tag:list',
   tagUpsert: 'tag:upsert',

@@ -31,6 +31,7 @@ interface LutRow {
   last_used_at: number | null
   mtime: number | null
   size: number | null
+  rating: number
 }
 
 interface Stmts {
@@ -386,6 +387,8 @@ function orderBy(sort: LutSort): string {
       return 'ORDER BY l.last_used_at DESC NULLS LAST, l.name ASC'
     case 'custom':
       return 'ORDER BY l.sort_order ASC'
+    case 'rating':
+      return 'ORDER BY l.rating DESC, l.name COLLATE NOCASE ASC'
     default:
       return 'ORDER BY l.name COLLATE NOCASE ASC'
   }
@@ -408,7 +411,8 @@ function rowToMeta(r: LutRow, tagIds: number[]): LutMeta {
     error: r.error ?? undefined,
     tagIds,
     createdAt: r.created_at,
-    lastUsedAt: r.last_used_at
+    lastUsedAt: r.last_used_at,
+    rating: r.rating ?? 0
   }
 }
 
@@ -475,6 +479,12 @@ export function renameLut(lutId: number, name: string): void {
 
 export function touchLut(lutId: number): void {
   getDb().prepare('UPDATE lut SET last_used_at = ? WHERE id = ?').run(Date.now(), lutId)
+}
+
+/** 0–5 星；0 表示清除评分 */
+export function setLutRating(lutId: number, rating: number): void {
+  const value = Math.min(5, Math.max(0, Math.round(rating)))
+  getDb().prepare('UPDATE lut SET rating = ? WHERE id = ?').run(value, lutId)
 }
 
 export function setLutTags(lutId: number, tagIds: number[]): void {

@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 export const SCHEMA_SQL = /* sql */ `
 PRAGMA journal_mode = WAL;
@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS lut (
   created_at   INTEGER NOT NULL,
   last_used_at INTEGER,
   mtime        INTEGER,
-  size         INTEGER
+  size         INTEGER,
+  rating       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_lut_root   ON lut(root_id);
 CREATE INDEX IF NOT EXISTS idx_lut_status ON lut(status);
@@ -51,6 +52,7 @@ CREATE INDEX IF NOT EXISTS idx_lut_name   ON lut(name COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_lut_sort   ON lut(sort_order);
 CREATE INDEX IF NOT EXISTS idx_lut_created ON lut(created_at);
 CREATE INDEX IF NOT EXISTS idx_lut_last_used ON lut(last_used_at);
+CREATE INDEX IF NOT EXISTS idx_lut_rating ON lut(rating);
 
 CREATE TABLE IF NOT EXISTS tag (
   id   INTEGER PRIMARY KEY,
@@ -77,11 +79,13 @@ CREATE TABLE IF NOT EXISTS photo (
   height     INTEGER,
   exif       TEXT,
   status     TEXT NOT NULL DEFAULT 'ok',
-  indexed_at INTEGER NOT NULL
+  indexed_at INTEGER NOT NULL,
+  rating     INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_photo_dir  ON photo(dir_path);
 CREATE INDEX IF NOT EXISTS idx_photo_root ON photo(root_id);
 CREATE INDEX IF NOT EXISTS idx_photo_dir_name ON photo(dir_path, name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_photo_dir_rating ON photo(dir_path, rating);
 
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
@@ -101,4 +105,12 @@ CREATE INDEX IF NOT EXISTS idx_lut_sort   ON lut(sort_order);
 CREATE INDEX IF NOT EXISTS idx_lut_created ON lut(created_at);
 CREATE INDEX IF NOT EXISTS idx_lut_last_used ON lut(last_used_at);
 CREATE INDEX IF NOT EXISTS idx_photo_dir_name ON photo(dir_path, name COLLATE NOCASE);
+`
+
+/** v2 → v3：LUT / 照片各自独立的 0–5 星评分 */
+export const MIGRATION_V3_SQL = /* sql */ `
+ALTER TABLE lut ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE photo ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_lut_rating ON lut(rating);
+CREATE INDEX IF NOT EXISTS idx_photo_dir_rating ON photo(dir_path, rating);
 `

@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { MIGRATION_V2_SQL, SCHEMA_SQL, SCHEMA_VERSION } from './schema'
+import { MIGRATION_V2_SQL, MIGRATION_V3_SQL, SCHEMA_SQL, SCHEMA_VERSION } from './schema'
 
 let db: Database.Database | null = null
 
@@ -35,6 +35,8 @@ function migrate(conn: Database.Database): void {
     if (current < 1) conn.exec(SCHEMA_SQL)
     // 从 v1 升级：补列与索引（全新库跳过，避免重复 ALTER）
     if (current >= 1 && current < 2) conn.exec(MIGRATION_V2_SQL)
+    // v2 → v3：评分列
+    if (current >= 1 && current < 3) conn.exec(MIGRATION_V3_SQL)
     conn.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION)
   })
   tx()

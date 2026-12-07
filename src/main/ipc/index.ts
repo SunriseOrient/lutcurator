@@ -29,9 +29,15 @@ import {
   getLutData,
   renameLut,
   setLutTags,
-  touchLut
+  touchLut,
+  setLutRating
 } from '../services/lutService'
-import { listPhotos, decodePreview, readImageSize } from '../services/photoService'
+import {
+  listPhotos,
+  decodePreview,
+  readImageSize,
+  setPhotoRating
+} from '../services/photoService'
 import { applyLutRgba8, toSampler } from '../services/lutApply'
 import { runExport } from '../services/exportService'
 import {
@@ -248,6 +254,15 @@ export function registerIpc(win: BrowserWindow): void {
     }
   })
 
+  ipcMain.handle(IPC.lutSetRating, (_e, payload: { lutId: number; rating: number }) => {
+    try {
+      setLutRating(payload.lutId, payload.rating)
+      return ok(true)
+    } catch (e) {
+      return mapErr(e)
+    }
+  })
+
   ipcMain.handle(IPC.lutReorder, (_e, payload: { orderedIds: number[] }) => {
     try {
       const db = getDb()
@@ -274,6 +289,15 @@ export function registerIpc(win: BrowserWindow): void {
       }
     }
   )
+
+  ipcMain.handle(IPC.photoSetRating, (_e, payload: { photoIds: number[]; rating: number }) => {
+    try {
+      setPhotoRating(payload.photoIds ?? [], payload.rating)
+      return ok(true)
+    } catch (e) {
+      return mapErr(e)
+    }
+  })
 
   ipcMain.handle(IPC.photoPreview, async (_e, payload: { photoId: number; maxSize: number }) => {
     try {

@@ -42,6 +42,12 @@ export const usePreviewStore = defineStore('preview', {
     /** LUT 名称搜索词（由左栏放大镜输入框回车确认后写入） */
     lutQuery: '',
 
+    /** LUT 评分筛选：精确匹配的星级集合（0 = 未评分；空数组 = 不筛选） */
+    lutRatingFilter: [] as number[],
+
+    /** 照片评分筛选：与 LUT 评分互相独立 */
+    photoRatingFilter: [] as number[],
+
     /** 对比弹窗是否最大化（铺满主窗体，隐藏右侧信息栏） */
     compareMaximized: false,
 
@@ -84,10 +90,11 @@ export const usePreviewStore = defineStore('preview', {
       return new Set(state.selectedPhotoIds)
     },
 
-    /** 经过标签与名称搜索筛选后的 LUT —— 左栏列表与 LUT 浏览网格共用同一份结果 */
+    /** 经过标签、名称搜索与评分筛选后的 LUT —— 左栏列表与 LUT 浏览网格共用 */
     filteredLuts(state): LutMeta[] {
       const lib = useLibraryStore()
       const query = state.lutQuery.trim().toLowerCase()
+      const ratings = state.lutRatingFilter
       return lib.luts.filter((l) => {
         if (
           state.activeTagIds.length > 0 &&
@@ -95,11 +102,20 @@ export const usePreviewStore = defineStore('preview', {
         ) {
           return false
         }
+        if (ratings.length > 0 && !ratings.includes(l.rating)) return false
         if (!query) return true
         return (
           l.name.toLowerCase().includes(query) || l.fileName.toLowerCase().includes(query)
         )
       })
+    },
+
+    /** 经过评分筛选后的照片 —— 照片浏览的网格、导航、选择与导出共用 */
+    filteredPhotos(state): PhotoMeta[] {
+      const lib = useLibraryStore()
+      const ratings = state.photoRatingFilter
+      if (ratings.length === 0) return lib.photos
+      return lib.photos.filter((p) => ratings.includes(p.rating))
     }
   },
 
@@ -176,6 +192,51 @@ export const usePreviewStore = defineStore('preview', {
 
     setMode(mode: BrowseMode): void {
       this.mode = mode
+      this.clampFocus()
+      this.bump()
+    },
+
+    /* ---- 评分筛选（两个模式各自独立） ---- */
+
+    toggleLutRatingFilter(rating: number): void {
+      this.lutRatingFilter = toggleValue(this.lutRatingFilter, rating)
+      this.clampFocus()
+      this.bump()
+    },
+
+    clearLutRatingFilter(): void {
+      this.lutRatingFilter = []
+      this.clampFocus()
+      this.bump()
+    },
+
+    togglePhotoRatingFilter(rating: number): void {
+      this.photoRatingFilter = toggleValue(this.photoRatingFilter, rating)
+      // 被筛掉的照片不应继续留在选中集合里
+      const visible = new Set(this.filteredPhotos.map((p) => p.id))
+      this.selectedPhotoIds = this.selectedPhotoIds.filter((id) => visible.has(id))
+      this.clampFocus()
+      this.bump()
+    },
+
+    clearPhotoRatingFilter(): void {
+      this.photoRatingFilter = []
+      this.clampFocus()
+      this.bump()
+    },
+
+    clampFocus(): void {
+      const total = this.gridLength()
+      if (total <= 0) this.focusIndex = 0
+      else if (this.focusIndex >= total) this.focusIndex = total - 1
+    },
+
+    /** 评分变化后可能让照片不再匹配当前筛选：从选中集合中移除不可见的项 */
+    prunePhotoSelection(): void {
+      const visible = new Set(this.filteredPhotos.map((p) => p.id))
+      const next = this.selectedPhotoIds.filter((id) => visible.has(id))
+      if (next.length !== this.selectedPhotoIds.length) this.selectedPhotoIds = next
+      this.clampFocus()
       this.bump()
     },
 
@@ -190,8 +251,7 @@ export const usePreviewStore = defineStore('preview', {
         else this.selectedPhotoIds.push(photoId)
         return
       }
-      const lib = useLibraryStore()
-      const order = lib.photos.map((p) => p.id)
+      const order = this.filteredPhotos.map((p) => p.id)
       const anchor = this.selectedPhotoIds[this.selectedPhotoIds.length - 1] ?? photoId
       const a = order.indexOf(anchor)
       const b = order.indexOf(photoId)
@@ -204,8 +264,7 @@ export const usePreviewStore = defineStore('preview', {
     },
 
     selectAllPhotos(): void {
-      const lib = useLibraryStore()
-      this.selectedPhotoIds = lib.photos.map((p) => p.id)
+      this.selectedPhotoIds = this.filteredPhotos.map((p) => p.id)
     },
 
     clearPhotoSelection(): void {
@@ -217,13 +276,12 @@ export const usePreviewStore = defineStore('preview', {
       if (this.mode === 'lut') {
         return this.filteredLuts.findIndex((l) => l.id === this.viewingLutId)
       }
-      const lib = useLibraryStore()
-      return lib.photos.findIndex((p) => p.id === this.basePhotoId)
+      return this.filteredPhotos.findIndex((p) => p.id === this.basePhotoId)
     },
 
     viewingTotal(): number {
       if (this.mode === 'lut') return this.filteredLuts.length
-      return useLibraryStore().photos.length
+      return this.filteredPhotos.length
     },
 
     canStep(delta: number): boolean {
@@ -241,8 +299,7 @@ export const usePreviewStore = defineStore('preview', {
         if (lut) this.viewingLutId = lut.id
         return
       }
-      const lib = useLibraryStore()
-      const photo = lib.photos[next]
+      const photo = this.filteredPhotos[next]
       if (photo) {
         this.basePhotoId = photo.id
         this.selectedPhotoIds = [photo.id]
@@ -266,7 +323,7 @@ export const usePreviewStore = defineStore('preview', {
     /** 当前网格的条目数（LUT 浏览 = 筛选后的 LUT；相片浏览 = 当前目录照片） */
     gridLength(): number {
       if (this.mode === 'lut') return this.filteredLuts.length
-      return useLibraryStore().photos.length
+      return this.filteredPhotos.length
     },
 
     bump(): void {
@@ -274,3 +331,7 @@ export const usePreviewStore = defineStore('preview', {
     }
   }
 })
+
+function toggleValue(list: number[], value: number): number[] {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
+}

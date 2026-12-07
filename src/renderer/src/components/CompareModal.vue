@@ -5,6 +5,7 @@ import { usePreviewStore } from '../stores/preview'
 import { useSettingsStore } from '../stores/settings'
 import { ensurePhoto, ensureLut, paintToCanvas } from '../gl/engine'
 import CloseButton from './CloseButton.vue'
+import StarRating from './StarRating.vue'
 
 const emit = defineEmits<{ export: [] }>()
 
@@ -25,6 +26,21 @@ const showTagInput = ref(false)
 
 let disposed = false
 let resizeObs: ResizeObserver | null = null
+
+const currentRating = computed(() =>
+  preview.mode === 'lut' ? (lut.value?.rating ?? 0) : (photo.value?.rating ?? 0)
+)
+const ratingDisabled = computed(() => preview.mode === 'lut' && lut.value?.status !== 'valid')
+
+function onRate(value: number): void {
+  if (preview.mode === 'lut') {
+    if (lut.value && !ratingDisabled.value) void library.setLutRating(lut.value.id, value)
+    return
+  }
+  if (photo.value) {
+    void library.setPhotoRating([photo.value.id], value).then(() => preview.prunePhotoSelection())
+  }
+}
 
 const tagsOfLut = computed(() => {
   const ids = lut.value?.tagIds ?? []
@@ -109,7 +125,7 @@ function prefetchNeighbors(): void {
   const idx = preview.viewingIndex()
   if (idx < 0) return
   if (preview.mode === 'photo') {
-    const list = library.photos
+    const list = preview.filteredPhotos
     for (const d of [1, -1]) {
       const p = list[idx + d]
       if (p) void ensurePhoto(p.id, settings.modalTextureSize, 'modal')
@@ -330,6 +346,16 @@ watch(
               />
             </div>
           </div>
+          <div class="field">
+            <div class="k">评分</div>
+            <StarRating
+              :model-value="currentRating"
+              :disabled="ratingDisabled"
+              :size="15"
+              @update:model-value="onRate"
+            />
+          </div>
+
           <div class="field">
             <div class="k">网格尺寸</div>
             <div class="v">{{ lut ? `${lut.size} × ${lut.size} × ${lut.size}` : '—' }}</div>

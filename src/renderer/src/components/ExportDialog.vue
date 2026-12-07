@@ -38,7 +38,7 @@ const rangeOptions = computed<Array<{ value: ExportRange; label: string; count: 
   return [
     { value: 'single', label: '当前这张照片', count: preview.basePhotoId != null ? 1 : 0 },
     { value: 'byDir', label: '当前目录下的全部照片', count: dirCount },
-    { value: 'byFilter', label: '当前筛选结果', count: library.photos.length },
+    { value: 'byFilter', label: '当前筛选结果', count: preview.filteredPhotos.length },
     { value: 'manual', label: '手动选择的', count: selCount }
   ]
 })
@@ -97,7 +97,9 @@ async function run(): Promise<void> {
       ? [preview.basePhotoId ?? -1]
       : range.value === 'manual'
         ? preview.selectedPhotoIds
-        : library.photos.map((p) => p.id)
+        : range.value === 'byFilter'
+          ? preview.filteredPhotos.map((p) => p.id)
+          : library.photos.map((p) => p.id)
 
   busy.value = true
   const res = await window.lutelier.exporter.run({
