@@ -75,6 +75,8 @@ export async function runExport(task: Task, req: ExportRequest): Promise<ExportO
     domainMax: lutData.domainMax,
     data: lutData.data
   })
+  // LUT id + 内容哈希：worker 侧按此缓存，同一次导出只传一次 LUT 数据
+  const lutKey = `${lutMeta.id}:${lutMeta.hash}`
 
   const lutSlug = sanitize(lutMeta.name)
   const usedNames = new Set<string>()
@@ -92,7 +94,7 @@ export async function runExport(task: Task, req: ExportRequest): Promise<ExportO
       const photo = targets[idx]
       reportProgress(task, photo.name)
       try {
-        await exportOne(photo, req, sampler, lutSlug, idx + 1, usedNames, outcome, pool)
+        await exportOne(photo, req, sampler, lutKey, lutSlug, idx + 1, usedNames, outcome, pool)
       } catch (e) {
         outcome.failed++
         if (outcome.errors.length < 20) {
@@ -112,6 +114,7 @@ async function exportOne(
   photo: PhotoMeta,
   req: ExportRequest,
   sampler: ReturnType<typeof toSampler>,
+  lutKey: string,
   lutSlug: string,
   index: number,
   usedNames: Set<string>,
@@ -151,7 +154,8 @@ async function exportOne(
     info.width,
     info.height,
     sampler,
-    opts.intensity
+    opts.intensity,
+    lutKey
   )
 
   let pipe = sharp(Buffer.from(graded.buffer, graded.byteOffset, graded.byteLength), {

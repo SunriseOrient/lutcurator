@@ -101,6 +101,28 @@ function scheduleDraw(): void {
   })
 }
 
+/**
+ * 预取上一张 / 下一张：弹窗里用方向键翻页时，相邻项已在大图尺寸上解码完成，
+ * 切换几乎无等待。
+ */
+function prefetchNeighbors(): void {
+  const idx = preview.viewingIndex()
+  if (idx < 0) return
+  if (preview.mode === 'photo') {
+    const list = library.photos
+    for (const d of [1, -1]) {
+      const p = list[idx + d]
+      if (p) void ensurePhoto(p.id, settings.modalTextureSize, 'modal')
+    }
+  } else {
+    const list = preview.filteredLuts
+    for (const d of [1, -1]) {
+      const l = list[idx + d]
+      if (l && l.status === 'valid') void ensureLut(l.id)
+    }
+  }
+}
+
 async function loadAndDraw(): Promise<void> {
   if (!photo.value || !lut.value) return
   loading.value = true
@@ -115,6 +137,7 @@ async function loadAndDraw(): Promise<void> {
     await nextTick()
     draw()
     loading.value = false
+    prefetchNeighbors()
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : String(e)
     loading.value = false

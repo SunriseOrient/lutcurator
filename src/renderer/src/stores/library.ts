@@ -18,6 +18,8 @@ interface TreeDirNode {
   loaded: boolean
   children: TreeDirNode[]
   photos: Array<{ id: number; name: string; path: string }>
+  /** 该目录的实际照片总数（photos 可能只装载了前 N 张） */
+  photoTotal: number
 }
 
 export const useLibraryStore = defineStore('library', {
@@ -128,7 +130,9 @@ export const useLibraryStore = defineStore('library', {
       const res = await window.lutelier.photo.list({
         dirPath,
         recursive: true,
-        sort: this.photoSort
+        sort: this.photoSort,
+        // 网格只需要展示字段，避免逐行 EXIF JSON 解析与传输
+        lite: true
       })
       if (res.ok) this.photos = res.data
     },
@@ -139,7 +143,9 @@ export const useLibraryStore = defineStore('library', {
         dirPath: this.currentDir,
         // 与 openDir 保持一致：当前目录及其所有子目录都属于网格范围
         recursive: true,
-        sort: this.photoSort
+        sort: this.photoSort,
+        // 网格只需要展示字段，避免逐行 EXIF JSON 解析与传输
+        lite: true
       })
       if (res.ok) this.photos = res.data
     },
@@ -172,7 +178,8 @@ export const useLibraryStore = defineStore('library', {
         expanded: false,
         loaded: false,
         children: [],
-        photos: []
+        photos: [],
+        photoTotal: 0
       }
     },
 
@@ -188,9 +195,11 @@ export const useLibraryStore = defineStore('library', {
         expanded: false,
         loaded: false,
         children: [],
-        photos: []
+        photos: [],
+        photoTotal: 0
       }))
       node.photos = res.data.photos
+      node.photoTotal = res.data.photoTotal
       node.loaded = true
     },
 

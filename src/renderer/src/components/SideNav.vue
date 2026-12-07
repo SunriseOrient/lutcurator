@@ -528,6 +528,9 @@ function closeLutSearch(): void {
   border-radius: 4px;
   font-size: 12px;
   color: var(--text-dim);
+  /* 大量 LUT 时，屏幕外的行跳过布局与绘制（Chromium 支持） */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 26px;
 }
 .lut-item:hover {
   background: var(--panel-3);

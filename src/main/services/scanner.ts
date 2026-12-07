@@ -3,7 +3,7 @@ import { join, basename, dirname, normalize } from 'node:path'
 import type { IndexUpdated } from '@shared/types'
 import { getDb } from '../db'
 import { IMAGE_EXTENSIONS, LUT_EXTENSIONS, UNSUPPORTED_HINTS } from './photoService'
-import { readExif, readImageSize } from './photoService'
+import { readPhotoMeta } from './photoService'
 import { ingestLutFile } from './lutService'
 import { isCancelled, reportProgress, setTotal, type TaskLike } from './taskCenter'
 
@@ -13,7 +13,8 @@ type Task = TaskLike
 const PHOTO_CONCURRENCY = 8
 /** 每批写入的行数：批量事务把逐行 fsync 合并成一次 */
 const PHOTO_BATCH = 200
-const LUT_BATCH = 100
+/** LUT 解析是同步的：批次不宜过大，避免大文件批量导入时长时间阻塞主进程 */
+const LUT_BATCH = 32
 const DIR_BATCH = 500
 /** 每轮并发 readdir 的目录数 */
 const READDIR_BATCH = 64
@@ -147,11 +148,11 @@ async function scanPhotos(
     const dirAbs = dirname(abs)
     const name = basename(abs)
     const ext = extOf(abs)
-    const [dim, exif] = await Promise.all([readImageSize(abs), readExif(abs)])
-    const exifJson = exif ? JSON.stringify(exif) : null
+    const meta = await readPhotoMeta(abs)
+    const exifJson = meta.exif ? JSON.stringify(meta.exif) : null
     const now = Date.now()
-    const width = dim?.width ?? null
-    const height = dim?.height ?? null
+    const width = meta.width
+    const height = meta.height
 
     if (existing) {
       pending.push(() =>
@@ -306,9 +307,13 @@ export async function syncDirectories(rootId: number, rootPath: string): Promise
   upsertDirs(rootId, dirs)
 }
 
+/** 左栏目录树只展示每个目录的前若干张照片，扁平大目录不会一次性渲染上万行 */
+const TREE_PHOTO_LIMIT = 400
+
 export function dirChildren(rawDirPath: string): {
   dirs: Array<{ path: string; name: string; photoCount: number; hasChildren: boolean }>
   photos: Array<{ id: number; name: string; path: string }>
+  photoTotal: number
 } {
   const db = getDb()
   const dirPath = normalize(rawDirPath)
@@ -337,11 +342,16 @@ export function dirChildren(rawDirPath: string): {
     hasChildren: d.hasChildren === 1
   }))
 
+  const photoTotal = (
+    db.prepare('SELECT COUNT(*) AS c FROM photo WHERE dir_path = ?').get(dirPath) as { c: number }
+  ).c
   const photos = db
-    .prepare('SELECT id, name, path FROM photo WHERE dir_path = ? ORDER BY name COLLATE NOCASE')
-    .all(dirPath) as Array<{ id: number; name: string; path: string }>
+    .prepare(
+      'SELECT id, name, path FROM photo WHERE dir_path = ? ORDER BY name COLLATE NOCASE LIMIT ?'
+    )
+    .all(dirPath, TREE_PHOTO_LIMIT) as Array<{ id: number; name: string; path: string }>
 
-  return { dirs, photos }
+  return { dirs, photos, photoTotal }
 }
 
 /* ------------------------------------------------------------------ */

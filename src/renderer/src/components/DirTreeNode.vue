@@ -11,6 +11,7 @@ export interface TreeNode {
   loaded: boolean
   children: TreeNode[]
   photos: Array<{ id: number; name: string; path: string }>
+  photoTotal: number
 }
 
 const props = defineProps<{
@@ -79,6 +80,13 @@ function onRemove(e: MouseEvent): void {
         <span class="label">{{ photo.name }}</span>
       </div>
       <div
+        v-if="node.photoTotal > node.photos.length"
+        class="row empty"
+        :style="{ paddingLeft: 8 + (depth + 1) * 14 + 16 + 'px' }"
+      >
+        还有 {{ node.photoTotal - node.photos.length }} 张照片，请在网格中查看
+      </div>
+      <div
         v-if="node.photos.length === 0 && node.children.length === 0"
         class="row empty"
         :style="{ paddingLeft: 8 + (depth + 1) * 14 + 16 + 'px' }"
@@ -117,6 +125,9 @@ function onRemove(e: MouseEvent): void {
 }
 .row.file {
   color: var(--text-dim);
+  /* 展开的大目录里，屏幕外的行跳过布局与绘制（Chromium 支持） */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 26px;
 }
 .row.file:hover {
   color: var(--text);

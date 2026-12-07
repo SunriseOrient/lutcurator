@@ -15,6 +15,8 @@ export function getDb(): Database.Database {
   db.pragma('journal_mode = WAL')
   // WAL 下 NORMAL 不会损坏数据库，只可能丢最后一次提交；相比 FULL 省掉每条提交的 fsync
   db.pragma('synchronous = NORMAL')
+  // 32MB 页缓存：大库扫描 / 列表查询减少重复读页
+  db.pragma('cache_size = -32768')
   db.pragma('foreign_keys = ON')
   migrate(db)
   return db

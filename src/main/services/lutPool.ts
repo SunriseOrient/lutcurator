@@ -17,6 +17,7 @@ interface Job {
   data: Uint8Array
   sampler: LutSampler
   intensity: number
+  lutKey: string
   resolve: (out: Uint8Array) => void
   reject: (err: Error) => void
 }
@@ -36,6 +37,8 @@ export class LutWorkerPool {
   private idle: Worker[] = []
   private queue: Job[] = []
   private inflight = new Map<Worker, { id: number; job: Job }>()
+  /** 每个 worker 当前缓存的 LUT id：同一批导出只需首次发送 LUT 数据 */
+  private workerLut = new Map<Worker, string>()
   private nextId = 1
   private broken = false
   private disposed = false
@@ -49,13 +52,14 @@ export class LutWorkerPool {
     width: number,
     height: number,
     sampler: LutSampler,
-    intensity: number
+    intensity: number,
+    lutKey = ''
   ): Promise<Uint8Array> {
     if (this.broken || this.disposed) {
       return applyLutRgba8(data, width, height, sampler, intensity)
     }
     try {
-      return await this.dispatch(data, width, height, sampler, intensity)
+      return await this.dispatch(data, width, height, sampler, intensity, lutKey)
     } catch (e) {
       // 数据已转移给 worker 时无法回退，只能让该张照片按失败处理
       if (data.byteLength === 0) throw e
@@ -76,10 +80,11 @@ export class LutWorkerPool {
     width: number,
     height: number,
     sampler: LutSampler,
-    intensity: number
+    intensity: number,
+    lutKey: string
   ): Promise<Uint8Array> {
     return new Promise<Uint8Array>((resolve, reject) => {
-      this.queue.push({ width, height, data, sampler, intensity, resolve, reject })
+      this.queue.push({ width, height, data, sampler, intensity, lutKey, resolve, reject })
       this.pump()
     })
   }
@@ -95,6 +100,8 @@ export class LutWorkerPool {
       const job = this.queue.shift()!
       const id = this.nextId++
       this.inflight.set(worker, { id, job })
+      const needLut = this.workerLut.get(worker) !== job.lutKey
+      if (needLut) this.workerLut.set(worker, job.lutKey)
       worker.postMessage(
         {
           id,
@@ -104,7 +111,8 @@ export class LutWorkerPool {
           size: job.sampler.size,
           domainMin: job.sampler.domainMin,
           domainMax: job.sampler.domainMax,
-          lutData: job.sampler.data,
+          lutKey: job.lutKey,
+          lutData: needLut ? job.sampler.data : undefined,
           intensity: job.intensity
         },
         [job.data.buffer as ArrayBuffer]
@@ -157,6 +165,7 @@ export class LutWorkerPool {
     }
     this.workers.clear()
     this.idle = []
+    this.workerLut.clear()
   }
 }
 

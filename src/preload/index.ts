@@ -29,8 +29,13 @@ const api = {
       ipcRenderer.invoke(IPC.dirRemove, { rootId }),
     scan: (rootIds: number[]): Promise<IpcResult<{ taskId: number }>> =>
       ipcRenderer.invoke(IPC.dirScan, { rootIds }),
-    children: (dirPath: string): Promise<IpcResult<{ dirs: DirNode[]; photos: Array<{ id: number; name: string; path: string }> }>> =>
-      ipcRenderer.invoke(IPC.dirChildren, { dirPath })
+    children: (dirPath: string): Promise<
+      IpcResult<{
+        dirs: DirNode[]
+        photos: Array<{ id: number; name: string; path: string }>
+        photoTotal: number
+      }>
+    > => ipcRenderer.invoke(IPC.dirChildren, { dirPath })
   },
   lut: {
     list: (opts: { rootId?: number; tagIds?: number[]; sort?: LutSort }): Promise<IpcResult<LutMeta[]>> =>
@@ -47,8 +52,12 @@ const api = {
       ipcRenderer.invoke(IPC.lutReorder, { orderedIds })
   },
   photo: {
-    list: (opts: { dirPath?: string; recursive?: boolean; sort?: PhotoSort }): Promise<IpcResult<PhotoMeta[]>> =>
-      ipcRenderer.invoke(IPC.photoList, opts),
+    list: (opts: {
+      dirPath?: string
+      recursive?: boolean
+      sort?: PhotoSort
+      lite?: boolean
+    }): Promise<IpcResult<PhotoMeta[]>> => ipcRenderer.invoke(IPC.photoList, opts),
     preview: (photoId: number, maxSize: number): Promise<IpcResult<{ width: number; height: number; data: ArrayBuffer }>> =>
       ipcRenderer.invoke(IPC.photoPreview, { photoId, maxSize })
   },

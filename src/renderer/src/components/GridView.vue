@@ -48,52 +48,41 @@ interface Item {
   key: string
   index: number
   photoId: number | null
+  /** LUT 浏览模式下的 LUT id；相片浏览模式为 null */
   lutId: number | null
   label: string
   sublabel?: string
-  selected: boolean
-  active: boolean
   status: 'ok' | 'warn' | 'error'
   /** 该项自身的宽高比 */
   aspect: number
 }
 
-/** 瀑布流布局：每项的列位置、纵坐标与缩略图高度 */
-interface Placement {
-  key: string
-  left: number
-  top: number
-  width: number
-  height: number
-}
-
+/**
+ * 列表项只依赖「数据本身」，不依赖当前选中 / 生效 LUT / 底图。
+ * 这样点击选择、切换 LUT 时不会重建上万个对象，只会让可视单元重新渲染。
+ */
 const items = computed<Item[]>(() => {
   if (preview.mode === 'lut') {
     const aspect = photoAspect(preview.basePhoto?.width, preview.basePhoto?.height)
     return preview.filteredLuts.map((lut, index) => ({
       key: `lut-${lut.id}`,
       index,
-      photoId: preview.basePhotoId,
-      lutId: preview.bypassLut ? null : lut.id,
+      // 底图 id 在渲染时取 preview.basePhotoId，避免点选照片时重建整张 LUT 列表
+      photoId: null,
+      lutId: lut.id,
       label: lut.name,
       sublabel: lut.size ? `${lut.size}³` : undefined,
-      selected: false,
-      active: preview.effectiveLutId === lut.id,
       status:
         lut.status === 'valid' ? 'ok' : lut.status === 'missing' ? 'warn' : ('error' as const),
       aspect
     }))
   }
-  // Set 查询：选择集合很大时避免每项都 includes 一次
-  const selected = preview.selectedPhotoSet
   return library.photos.map((photo, index) => ({
     key: `photo-${photo.id}`,
     index,
     photoId: photo.id,
-    lutId: preview.bypassLut ? null : preview.effectiveLutId,
+    lutId: null,
     label: photo.name,
-    selected: selected.has(photo.id),
-    active: preview.basePhotoId === photo.id,
     status: 'ok' as const,
     aspect: photoAspect(photo.width, photo.height)
   }))
@@ -103,6 +92,31 @@ function photoAspect(w?: number, h?: number): number {
   return w && h ? w / h : 3 / 2
 }
 
+/** 单元格实际使用的照片 id（LUT 浏览模式统一用底图） */
+function cellPhotoId(item: Item): number | null {
+  return preview.mode === 'lut' ? preview.basePhotoId : item.photoId
+}
+
+/** 单元格实际使用的 LUT（旁通 / 模式差异在这里处理，不进入 items 依赖） */
+function cellLutId(item: Item): number | null {
+  if (preview.bypassLut) return null
+  return preview.mode === 'lut' ? item.lutId : preview.effectiveLutId
+}
+
+function cellActive(item: Item): boolean {
+  return preview.mode === 'lut'
+    ? preview.effectiveLutId === item.lutId
+    : preview.basePhotoId === item.photoId
+}
+
+function cellSelected(item: Item): boolean {
+  return (
+    preview.mode === 'photo' &&
+    item.photoId != null &&
+    preview.selectedPhotoSet.has(item.photoId)
+  )
+}
+
 /**
  * 相片浏览固定采用 Justified（群晖 Photos 风格）布局，不提供切换。
  * LUT 浏览模式所有单元是同一张照片，保持等宽网格。
@@ -110,15 +124,18 @@ function photoAspect(w?: number, h?: number): number {
 const useMasonry = computed(() => preview.mode === 'photo')
 
 /* ------------------------------------------------------------------ */
-/* 布局（绝对定位 + 视口裁剪）                                          */
+/* 布局（数组 + 视口裁剪）                                              */
 /* ------------------------------------------------------------------ */
 
 const scrollRef = ref<HTMLDivElement | null>(null)
 const viewportW = ref(0)
+/** 布局用的宽度：窗口拖动时防抖，避免每一帧都重新计算上万个单元的位置 */
+const layoutW = ref(0)
 const viewportH = ref(0)
 const scrollTop = ref(0)
-
+let widthTimer: ReturnType<typeof setTimeout> | null = null
 let measureFrame = 0
+
 function scheduleMeasure(): void {
   if (measureFrame) return
   measureFrame = requestAnimationFrame(() => {
@@ -128,6 +145,17 @@ function scheduleMeasure(): void {
     viewportW.value = el.clientWidth
     viewportH.value = el.clientHeight
     scrollTop.value = el.scrollTop
+    if (layoutW.value === 0) {
+      layoutW.value = viewportW.value
+      return
+    }
+    if (layoutW.value !== viewportW.value) {
+      if (widthTimer) clearTimeout(widthTimer)
+      widthTimer = setTimeout(() => {
+        widthTimer = null
+        layoutW.value = viewportW.value
+      }, 80)
+    }
   })
 }
 
@@ -135,14 +163,34 @@ function onScroll(): void {
   scheduleMeasure()
 }
 
-const layout = computed<{ map: Map<string, Placement>; height: number }>(() => {
-  const list = items.value
-  const avail = viewportW.value - 28 // 减去左右 padding
-  if (avail <= 0 || list.length === 0) {
-    return { map: new Map(), height: 0 }
-  }
+interface Layout {
+  left: Float64Array
+  top: Float64Array
+  width: Float64Array
+  height: Float64Array
+  totalHeight: number
+}
 
-  const map = new Map<string, Placement>()
+function emptyLayout(): Layout {
+  return {
+    left: new Float64Array(0),
+    top: new Float64Array(0),
+    width: new Float64Array(0),
+    height: new Float64Array(0),
+    totalHeight: 0
+  }
+}
+
+const layout = computed<Layout>(() => {
+  const list = items.value
+  const n = list.length
+  const avail = layoutW.value - 28 // 减去左右 padding
+  if (avail <= 0 || n === 0) return emptyLayout()
+
+  const left = new Float64Array(n)
+  const top = new Float64Array(n)
+  const width = new Float64Array(n)
+  const height = new Float64Array(n)
 
   if (useMasonry.value) {
     // Justified：依次装行，行内按比例缩放后正好填满容器宽度
@@ -162,20 +210,24 @@ const layout = computed<{ map: Map<string, Placement>; height: number }>(() => {
     }
     if (row.length > 0) rows.push(row)
 
-    let top = 0
+    let y = 0
     for (const r of rows) {
       const gapTotal = MASONRY_GAP * (r.length - 1)
       const sum = r.reduce((s, i) => s + i.aspect, 0)
       const thumbH = (avail - gapTotal) / sum
-      let left = 0
+      let x = 0
       for (const item of r) {
         const w = item.aspect * thumbH
-        map.set(item.key, { key: item.key, left, top, width: w, height: thumbH })
-        left += w + MASONRY_GAP
+        const i = item.index
+        left[i] = x
+        top[i] = y
+        width[i] = w
+        height[i] = thumbH
+        x += w + MASONRY_GAP
       }
-      top += thumbH + CAPTION_H + MASONRY_GAP
+      y += thumbH + CAPTION_H + MASONRY_GAP
     }
-    return { map, height: Math.max(0, top - MASONRY_GAP) }
+    return { left, top, width, height, totalHeight: Math.max(0, y - MASONRY_GAP) }
   }
 
   // 等宽网格：与 CSS grid auto-fill 的列数计算一致
@@ -184,34 +236,59 @@ const layout = computed<{ map: Map<string, Placement>; height: number }>(() => {
   const actualW = (avail - GAP * (cols - 1)) / cols
   const thumbH = actualW / cellAspect.value
   const stepY = thumbH + CAPTION_H + GAP
-  for (let i = 0; i < list.length; i++) {
-    const item = list[i]
+  for (let i = 0; i < n; i++) {
     const rowIdx = Math.floor(i / cols)
-    const col = i % cols
-    map.set(item.key, {
-      key: item.key,
-      left: col * (actualW + GAP),
-      top: rowIdx * stepY,
-      width: actualW,
-      height: thumbH
-    })
+    left[i] = (i % cols) * (actualW + GAP)
+    top[i] = rowIdx * stepY
+    width[i] = actualW
+    height[i] = thumbH
   }
-  const rows = Math.ceil(list.length / cols)
-  return { map, height: Math.max(0, rows * stepY - GAP) }
+  const rows = Math.ceil(n / cols)
+  return { left, top, width, height, totalHeight: Math.max(0, rows * stepY - GAP) }
 })
 
-/** 只把视口附近（上下各一屏）的单元交给 Vue，大目录不再挂载上千个 canvas */
-const visible = computed<Array<{ item: Item; p: Placement }>>(() => {
-  const { map } = layout.value
-  const top = scrollTop.value - OVERSCAN
-  const bottom = scrollTop.value + viewportH.value + OVERSCAN
-  const out: Array<{ item: Item; p: Placement }> = []
-  for (const item of items.value) {
-    const p = map.get(item.key)
-    if (!p) continue
-    if (p.top > bottom) break // 布局按 top 递增，后面的项都可以跳过
-    if (p.top + p.height + CAPTION_H < top) continue
-    out.push({ item, p })
+interface Cell {
+  item: Item
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/**
+ * 只把视口附近（上下各一屏）的单元交给 Vue。
+ * 二分定位第一个进入视野的项，滚动代价是 O(log n + 可见项)，不再随总量线性增长。
+ */
+const visible = computed<Cell[]>(() => {
+  const L = layout.value
+  const list = items.value
+  const n = list.length
+  if (n === 0) return []
+
+  const topBound = scrollTop.value - OVERSCAN
+  const bottomBound = scrollTop.value + viewportH.value + OVERSCAN
+
+  let lo = 0
+  let hi = n
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (L.top[mid] < topBound) lo = mid + 1
+    else hi = mid
+  }
+  // 上一行可能很高、跨越了视口顶部，向前回退到不再相交为止
+  let start = lo
+  while (start > 0 && L.top[start - 1] + L.height[start - 1] + CAPTION_H >= topBound) start--
+
+  const out: Cell[] = []
+  for (let i = start; i < n; i++) {
+    if (L.top[i] > bottomBound) break
+    out.push({
+      item: list[i],
+      left: L.left[i],
+      top: L.top[i],
+      width: L.width[i],
+      height: L.height[i]
+    })
   }
   return out
 })
@@ -222,6 +299,7 @@ onMounted(() => {
   const el = scrollRef.value
   if (!el) return
   viewportW.value = el.clientWidth
+  layoutW.value = el.clientWidth
   viewportH.value = el.clientHeight
   scrollTop.value = el.scrollTop
   resizeObs = new ResizeObserver(() => scheduleMeasure())
@@ -231,6 +309,7 @@ onMounted(() => {
 onUnmounted(() => {
   resizeObs?.disconnect()
   if (measureFrame) cancelAnimationFrame(measureFrame)
+  if (widthTimer) clearTimeout(widthTimer)
   if (warmTimer) clearTimeout(warmTimer)
 })
 
@@ -291,15 +370,14 @@ watch(
 watch(
   () => preview.focusIndex,
   () => {
-    const item = items.value[preview.focusIndex]
     const el = scrollRef.value
-    if (!item || !el) return
-    const p = layout.value.map.get(item.key)
-    if (!p) return
-    const top = p.top
-    const bottom = p.top + p.height + CAPTION_H
-    if (top < el.scrollTop) el.scrollTop = top
-    else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight
+    const idx = preview.focusIndex
+    const L = layout.value
+    if (!el || idx < 0 || idx >= items.value.length) return
+    const cellTop = L.top[idx]
+    const cellBottom = cellTop + L.height[idx] + CAPTION_H
+    if (cellTop < el.scrollTop) el.scrollTop = cellTop
+    else if (cellBottom > el.scrollTop + el.clientHeight) el.scrollTop = cellBottom - el.clientHeight
     scheduleMeasure()
   }
 )
@@ -338,7 +416,7 @@ function onOpen(item: Item, ev: MouseEvent): void {
   }
 }
 
-// 布局变化后补一次测量（例如从空列表切换到有数据）
+// 数据变化后补一次测量（例如从空列表切换到有数据）
 watch(
   () => items.value.length,
   () => void nextTick(() => scheduleMeasure())
@@ -352,29 +430,29 @@ watch(
     </div>
 
     <!-- 等宽网格 / 瀑布流共用绝对定位容器：只渲染可视区附近的单元 -->
-    <div v-else class="masonry" :style="{ height: layout.height + 'px' }">
+    <div v-else class="masonry" :style="{ height: layout.totalHeight + 'px' }">
       <div
         v-for="cell in visible"
         :key="cell.item.key"
         class="masonry-item"
         :style="{
-          left: cell.p.left + 'px',
-          top: cell.p.top + 'px',
-          width: cell.p.width + 'px'
+          left: cell.left + 'px',
+          top: cell.top + 'px',
+          width: cell.width + 'px'
         }"
       >
         <GridCell
-          :photo-id="cell.item.photoId"
-          :lut-id="cell.item.lutId"
+          :photo-id="cellPhotoId(cell.item)"
+          :lut-id="cellLutId(cell.item)"
           :intensity="preview.intensity"
           :label="cell.item.label"
           :sublabel="cell.item.sublabel"
-          :selected="cell.item.selected"
-          :active="cell.item.active"
+          :selected="cellSelected(cell.item)"
+          :active="cellActive(cell.item)"
           :focused="preview.focusIndex === cell.item.index"
-          :width="cell.p.width"
+          :width="cell.width"
           :aspect="cell.item.aspect"
-          :thumb-height="cell.p.height"
+          :thumb-height="cell.height"
           :status="cell.item.status"
           @open="onOpen(cell.item, $event)"
         />

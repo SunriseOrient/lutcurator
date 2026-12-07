@@ -136,10 +136,12 @@ describe.skipIf(!sqliteUsable)('扫描器', () => {
     expect(rootChildren.dirs.map((d) => d.name)).toEqual(['sub'])
     expect(rootChildren.dirs[0].photoCount).toBe(2)
     expect(rootChildren.photos.map((p) => p.name)).toEqual(['a.jpg'])
+    expect(rootChildren.photoTotal).toBe(1)
 
     const subChildren = dirChildren(join(photoRoot, 'sub'))
     expect(subChildren.dirs).toEqual([])
     expect(subChildren.photos.map((p) => p.name)).toEqual(['b.jpg', 'c.png'])
+    expect(subChildren.photoTotal).toBe(2)
   })
 
   it('二次扫描利用 mtime/size 跳过未变化文件', async () => {

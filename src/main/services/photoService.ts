@@ -103,23 +103,68 @@ export async function readImageSize(
   }
 }
 
+const EXIF_PICK = ['Make', 'Model', 'LensModel', 'DateTimeOriginal', 'CreateDate']
+
+function toPhotoExif(raw: Record<string, unknown> | undefined | null): PhotoExif | undefined {
+  if (!raw) return undefined
+  const camera = [raw.Make, raw.Model]
+    .filter((v) => typeof v === 'string' && v.trim().length > 0)
+    .join(' ')
+    .trim()
+  const lens = typeof raw.LensModel === 'string' ? raw.LensModel : undefined
+  const date = raw.DateTimeOriginal ?? raw.CreateDate
+  const takenAt = date instanceof Date ? date.toISOString() : undefined
+  if (!camera && !lens && !takenAt) return undefined
+  return { camera: camera || undefined, lens, takenAt }
+}
+
 export async function readExif(absPath: string): Promise<PhotoExif | undefined> {
   try {
-    const raw = (await exifr.parse(absPath, {
-      pick: ['Make', 'Model', 'LensModel', 'DateTimeOriginal', 'CreateDate']
-    })) as Record<string, unknown> | undefined
-    if (!raw) return undefined
-    const camera = [raw.Make, raw.Model]
-      .filter((v) => typeof v === 'string' && v.trim().length > 0)
-      .join(' ')
-      .trim()
-    const lens = typeof raw.LensModel === 'string' ? raw.LensModel : undefined
-    const date = raw.DateTimeOriginal ?? raw.CreateDate
-    const takenAt = date instanceof Date ? date.toISOString() : undefined
-    if (!camera && !lens && !takenAt) return undefined
-    return { camera: camera || undefined, lens, takenAt }
+    const raw = (await exifr.parse(absPath, { pick: EXIF_PICK })) as
+      | Record<string, unknown>
+      | undefined
+    return toPhotoExif(raw)
   } catch {
     return undefined
+  }
+}
+
+/**
+ * 一次 metadata() 同时取得宽高与 EXIF：扫描时每个文件因此少打开一次。
+ * sharp 返回的 exif Buffer 带 "Exif\0\0" 前缀，exifr 需要剥掉后才能按 TIFF 解析。
+ */
+export async function readPhotoMeta(absPath: string): Promise<{
+  width: number | null
+  height: number | null
+  exif?: PhotoExif
+}> {
+  try {
+    const meta = await sharp(absPath).metadata()
+    let width: number | null = null
+    let height: number | null = null
+    if (meta.width && meta.height) {
+      const rotated = (meta.orientation ?? 1) >= 5
+      width = rotated ? meta.height : meta.width
+      height = rotated ? meta.width : meta.height
+    }
+
+    let exif: PhotoExif | undefined
+    if (meta.exif && meta.exif.length > 6) {
+      const payload =
+        meta.exif[0] === 0x45 && meta.exif[1] === 0x78 && meta.exif[2] === 0x69
+          ? meta.exif.subarray(6)
+          : meta.exif
+      try {
+        exif = toPhotoExif(
+          (await exifr.parse(payload, { pick: EXIF_PICK })) as Record<string, unknown> | undefined
+        )
+      } catch {
+        // EXIF 解析失败不影响尺寸入库
+      }
+    }
+    return { width, height, exif }
+  } catch {
+    return { width: null, height: null }
   }
 }
 
@@ -145,6 +190,8 @@ export function listPhotos(opts: {
   dirPath?: string
   recursive?: boolean
   sort?: PhotoSort
+  /** 网格列表只需要展示字段；跳过 EXIF 可省掉逐行 JSON.parse 与跨进程传输 */
+  lite?: boolean
 }): PhotoMeta[] {
   const db = getDb()
   const where: string[] = []
@@ -174,23 +221,22 @@ export function listPhotos(opts: {
   }
 
   // 显式列：避免 SELECT * 把无关列带进跨进程传输
+  const columns = opts.lite
+    ? 'p.id, p.root_id, p.path, p.dir_path, p.name, p.ext, p.mtime, p.size, p.width, p.height'
+    : 'p.id, p.root_id, p.path, p.dir_path, p.name, p.ext, p.mtime, p.size, p.width, p.height, p.exif'
   const rows = db
-    .prepare(
-      `SELECT p.id, p.root_id, p.path, p.dir_path, p.name, p.ext, p.mtime, p.size,
-              p.width, p.height, p.exif
-       FROM photo p ${whereSql} ${orderSql}`
-    )
+    .prepare(`SELECT ${columns} FROM photo p ${whereSql} ${orderSql}`)
     .all(...params) as PhotoRow[]
 
-  return rows.map(rowToPhoto)
+  return rows.map((r) => rowToPhoto(r, !opts.lite))
 }
 
 export function getPhoto(id: number): PhotoMeta | null {
   const row = getDb().prepare('SELECT * FROM photo WHERE id = ?').get(id) as PhotoRow | undefined
-  return row ? rowToPhoto(row) : null
+  return row ? rowToPhoto(row, true) : null
 }
 
-function rowToPhoto(r: PhotoRow): PhotoMeta {
+function rowToPhoto(r: PhotoRow, withExif: boolean): PhotoMeta {
   return {
     id: r.id,
     rootId: r.root_id,
@@ -201,7 +247,7 @@ function rowToPhoto(r: PhotoRow): PhotoMeta {
     height: r.height ?? 0,
     mtime: r.mtime,
     size: r.size,
-    exif: r.exif ? (JSON.parse(r.exif) as PhotoExif) : undefined
+    exif: withExif && r.exif ? (JSON.parse(r.exif) as PhotoExif) : undefined
   }
 }
 
