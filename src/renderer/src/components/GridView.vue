@@ -19,20 +19,19 @@ const CAPTION_H = 26
 /** 视口上下各多渲染一屏，滚动时减少白块 */
 const OVERSCAN = 600
 
+/**
+ * 密度档位统一按「单元宽度」定义（需求 FR-BROWSE.14）：
+ * 小 186 / 标准 268 / 大 368。
+ * LUT 浏览与相片浏览都必须以它为准，避免同一档位在不同模式下大小不一致。
+ */
 const cellWidth = computed(
   () => ({ small: 186, medium: 268, large: 368 })[settings.thumbDensity]
-)
-
-/** 瀑布流模式的目标行高：随缩略图密度档位变化 */
-const masonryTargetHeight = computed(
-  () => ({ small: 132, medium: 190, large: 268 })[settings.thumbDensity]
 )
 
 /**
  * 缩略图宽高比。
  * LUT 浏览：所有单元是同一张照片，直接跟随它的真实比例。
- * 相片浏览：取第一张照片的比例作为统一格子比例（同一次拍摄通常一致），
- * 遇到比例不同的照片由渲染器做留边处理，不会拉伸。
+ * 相片浏览：取第一张照片的比例作为基准比例（排序后列表的锚点）。
  */
 const cellAspect = computed(() => {
   const pick = (w?: number, h?: number): number => (w && h ? w / h : 3 / 2)
@@ -43,6 +42,7 @@ const cellAspect = computed(() => {
   const first = library.photos[0]
   return pick(first?.width, first?.height)
 })
+
 
 interface Item {
   key: string
@@ -193,8 +193,15 @@ const layout = computed<Layout>(() => {
   const height = new Float64Array(n)
 
   if (useMasonry.value) {
-    // Justified：依次装行，行内按比例缩放后正好填满容器宽度
-    const targetH = masonryTargetHeight.value
+    // Justified：依次装行，行内按比例缩放后正好填满容器宽度。
+    // 目标行高由密度的「实际列宽」换算，保证与 LUT 模式的单元宽度一致：
+    // 同一张竖图在两种模式下宽度相同（高度 = 宽度 ÷ 照片比例）。
+    const densityW = cellWidth.value
+    const densityCols = Math.max(1, Math.floor((avail + GAP) / (densityW + GAP)))
+    const densityCellW = (avail - GAP * (densityCols - 1)) / densityCols
+    const aspect = Math.min(2, Math.max(0.5, cellAspect.value || 1.5))
+    const targetH = Math.round(densityCellW / aspect)
+
     const rows: Item[][] = []
     let row: Item[] = []
     let aspectSum = 0
