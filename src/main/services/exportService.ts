@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { promises as fs, existsSync } from 'node:fs'
+import { promises as fs } from 'node:fs'
 import { join, extname, basename } from 'node:path'
 import type { ExportRequest, ExportOptions, PhotoMeta } from '@shared/types'
 import { buildExportFileName, sanitizeFileName } from '@shared/naming'
@@ -68,7 +68,7 @@ export async function runExport(task: Task, req: ExportRequest): Promise<ExportO
 
   await fs.mkdir(req.outputDir, { recursive: true })
 
-  const lutData = getLutData(req.lutId)
+  const lutData = await getLutData(req.lutId)
   const sampler = toSampler({
     size: lutData.size,
     domainMin: lutData.domainMin,
@@ -123,7 +123,7 @@ async function exportOne(
 ): Promise<void> {
   const opts = req.options
   const targetName = buildFileName(photo, req.options.nameTemplate, lutSlug, index)
-  const finalPath = uniquePath(join(req.outputDir, targetName), opts.overwrite, usedNames)
+  const finalPath = await uniquePath(join(req.outputDir, targetName), opts.overwrite, usedNames)
 
   if (finalPath === null) {
     outcome.skipped++
@@ -210,33 +210,47 @@ export function buildFileName(
   return buildExportFileName(photo.name, template, lutSlug, index)
 }
 
-/** 返回 null 表示按「跳过」策略放弃该文件 */
-function uniquePath(
+async function existsOnDisk(p: string): Promise<boolean> {
+  try {
+    await fs.access(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 返回 null 表示按「跳过」策略放弃该文件。
+ * 名称在 await 之前先同步占用，避免并发导出时两张照片抢到同一个文件名。
+ */
+async function uniquePath(
   desired: string,
   policy: ExportOptions['overwrite'],
   usedNames: Set<string>
-): string | null {
+): Promise<string | null> {
   const key = desired.toLowerCase()
-  if (!usedNames.has(key) && !existsSync(desired)) {
+  const reserved = usedNames.has(key)
+  if (!reserved) {
     usedNames.add(key)
-    return desired
+    // 异步探测：输出目录可能也在网络盘上，existsSync 会阻塞主进程
+    if (!(await existsOnDisk(desired))) return desired
   }
   if (policy === 'skip') return null
-  if (policy === 'replace') {
-    usedNames.add(key)
-    return desired
-  }
-  // increment
+  // 仅覆盖磁盘上的同名文件；同一批次内重名仍走编号，避免并发写同一路径
+  if (policy === 'replace' && !reserved) return desired
+
   const ext = extname(desired)
   const stem = desired.slice(0, desired.length - ext.length)
   let k = 1
-  let candidate = `${stem}_${k}${ext}`
-  while (existsSync(candidate) || usedNames.has(candidate.toLowerCase())) {
+  for (;;) {
+    const candidate = `${stem}_${k}${ext}`
+    const candidateKey = candidate.toLowerCase()
+    if (!usedNames.has(candidateKey)) {
+      usedNames.add(candidateKey)
+      if (!(await existsOnDisk(candidate))) return candidate
+    }
     k++
-    candidate = `${stem}_${k}${ext}`
   }
-  usedNames.add(candidate.toLowerCase())
-  return candidate
 }
 
 export const sanitize = sanitizeFileName

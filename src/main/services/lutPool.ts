@@ -1,17 +1,41 @@
 /**
- * LUT 运算 worker 池。
+ * LUT worker 池，承担两类重活：
  *
- * 全分辨率逐像素的四面体插值在主线程执行会阻塞事件循环（导出进度、取消、
- * 窗口操作全部卡住）。这里用一个固定大小的小池子把计算分给 worker；
- * 任何 worker 异常都会让池子退回主线程内联计算，保证导出不中断。
+ * 1. grade —— 全分辨率逐像素的四面体插值。放在主线程会阻塞事件循环
+ *    （导出进度、取消、窗口操作全部卡住）。
+ * 2. parse —— 读取并解析 .cube / .3dl。库常放在网络盘上，大文件读取与
+ *    20 万行文本解析同样会让主进程失去响应。
+ *
+ * 任何 worker 异常都会让池子退回主线程内联计算，保证功能不中断。
  */
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { cpus } from 'node:os'
 import { app } from 'electron'
+import type { ParsedLut } from '@shared/lut-format'
 import { applyLutRgba8, type LutSampler } from './lutApply'
 
-interface Job {
+export interface ParsedLutSamples {
+  size: number
+  domainMin: [number, number, number]
+  domainMax: [number, number, number]
+  data: Float32Array
+}
+
+export interface ParsedLutFile {
+  hash: string
+  parsed: ParsedLut
+}
+
+/** worker 端读取/解析失败的分类，供调用方区分「文件读不到」与「格式不合法」 */
+export class LutWorkerError extends Error {
+  stage?: 'read' | 'parse'
+  code?: string
+  hash?: string
+}
+
+interface GradeJob {
+  kind: 'grade'
   width: number
   height: number
   data: Uint8Array
@@ -22,10 +46,34 @@ interface Job {
   reject: (err: Error) => void
 }
 
+interface ParseJob {
+  kind: 'parse'
+  path: string
+  fileName: string
+  resolve: (result: ParsedLutFile) => void
+  reject: (err: Error) => void
+}
+
+type Job = GradeJob | ParseJob
+
 interface WorkerReply {
   id: number
   ok: boolean
   data?: ArrayBuffer
+  parsed?: {
+    hash: string
+    format: 'cube' | '3dl'
+    title?: string
+    size: number
+    domainMin: [number, number, number]
+    domainMax: [number, number, number]
+    warnings: string[]
+    bitDepth?: number
+    data: ArrayBuffer
+  }
+  stage?: 'read' | 'parse'
+  code?: string
+  hash?: string
   error?: string
 }
 
@@ -59,13 +107,19 @@ export class LutWorkerPool {
       return applyLutRgba8(data, width, height, sampler, intensity)
     }
     try {
-      return await this.dispatch(data, width, height, sampler, intensity, lutKey)
+      return await this.dispatchGrade(data, width, height, sampler, intensity, lutKey)
     } catch (e) {
       // 数据已转移给 worker 时无法回退，只能让该张照片按失败处理
       if (data.byteLength === 0) throw e
       this.fail(e)
       return applyLutRgba8(data, width, height, sampler, intensity)
     }
+  }
+
+  /** 在 worker 中读取、哈希并解析 LUT 文件（网络盘读取 + 大文本解析都不阻塞主进程） */
+  async parse(path: string, fileName: string): Promise<ParsedLutFile> {
+    if (this.broken || this.disposed) throw new Error('LUT worker 不可用')
+    return this.dispatchParse(path, fileName)
   }
 
   dispose(): void {
@@ -75,7 +129,7 @@ export class LutWorkerPool {
 
   /* ------------------------------------------------------------------ */
 
-  private dispatch(
+  private dispatchGrade(
     data: Uint8Array,
     width: number,
     height: number,
@@ -84,7 +138,14 @@ export class LutWorkerPool {
     lutKey: string
   ): Promise<Uint8Array> {
     return new Promise<Uint8Array>((resolve, reject) => {
-      this.queue.push({ width, height, data, sampler, intensity, lutKey, resolve, reject })
+      this.queue.push({ kind: 'grade', width, height, data, sampler, intensity, lutKey, resolve, reject })
+      this.pump()
+    })
+  }
+
+  private dispatchParse(path: string, fileName: string): Promise<ParsedLutFile> {
+    return new Promise<ParsedLutFile>((resolve, reject) => {
+      this.queue.push({ kind: 'parse', path, fileName, resolve, reject })
       this.pump()
     })
   }
@@ -100,11 +161,18 @@ export class LutWorkerPool {
       const job = this.queue.shift()!
       const id = this.nextId++
       this.inflight.set(worker, { id, job })
+
+      if (job.kind === 'parse') {
+        worker.postMessage({ id, kind: 'parse', path: job.path, fileName: job.fileName })
+        continue
+      }
+
       const needLut = this.workerLut.get(worker) !== job.lutKey
       if (needLut) this.workerLut.set(worker, job.lutKey)
       worker.postMessage(
         {
           id,
+          kind: 'grade',
           width: job.width,
           height: job.height,
           data: job.data.buffer,
@@ -139,10 +207,35 @@ export class LutWorkerPool {
     this.inflight.delete(worker)
     this.idle.push(worker)
 
-    if (msg.ok && msg.data) {
-      inflight.job.resolve(new Uint8Array(msg.data))
+    const job = inflight.job
+    if (!msg.ok) {
+      const err = new LutWorkerError(msg.error ?? 'LUT worker 处理失败')
+      err.stage = msg.stage
+      err.code = msg.code
+      err.hash = msg.hash
+      job.reject(err)
+    } else if (job.kind === 'grade') {
+      if (msg.data) job.resolve(new Uint8Array(msg.data))
+      else job.reject(new Error('LUT worker 未返回图像数据'))
     } else {
-      inflight.job.reject(new Error(msg.error ?? 'LUT worker 计算失败'))
+      const p = msg.parsed
+      if (!p) {
+        job.reject(new Error('LUT worker 未返回解析数据'))
+      } else {
+        job.resolve({
+          hash: p.hash,
+          parsed: {
+            format: p.format,
+            title: p.title,
+            size: p.size,
+            domainMin: p.domainMin,
+            domainMax: p.domainMax,
+            data: new Float32Array(p.data),
+            warnings: p.warnings,
+            bitDepth: p.bitDepth
+          }
+        })
+      }
     }
     this.pump()
   }

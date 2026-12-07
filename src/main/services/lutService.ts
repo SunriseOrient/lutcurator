@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
+import { promises as fsp, type Stats } from 'node:fs'
 import { basename, dirname, relative } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { LutMeta, LutSort, LutData } from '@shared/types'
 import { parseLut, ParseError, type ParsedLut } from '@shared/lut-format'
 import { getDb } from '../db'
+import {
+  getLutPool,
+  LutWorkerError,
+  type ParsedLutFile,
+  type ParsedLutSamples
+} from './lutPool'
 
 interface LutRow {
   id: number
@@ -67,27 +73,48 @@ function stmts(): Stmts {
 
 interface CacheEntry {
   hash: string
-  parsed: ParsedLut
+  samples: ParsedLutSamples
+  bytes: number
 }
 
-const CACHE_LIMIT = 12
+/** 按字节封顶：65³ 的 LUT 单支就有 3.3MB Float32，按条数很容易吃满内存 */
+const CACHE_BYTES = 64 * 1024 * 1024
 const cache = new Map<number, CacheEntry>()
+let cacheBytes = 0
 
-function cacheGet(lutId: number, hash: string): ParsedLut | null {
+/** 同一支 LUT 的并发请求合并，避免网络盘上重复读取与解析 */
+const pendingLoads = new Map<number, Promise<ParsedLutSamples>>()
+
+function cacheGet(lutId: number, hash: string): ParsedLutSamples | null {
   const hit = cache.get(lutId)
   if (!hit || hit.hash !== hash) return null
   // LRU：命中后移到末尾
   cache.delete(lutId)
   cache.set(lutId, hit)
-  return hit.parsed
+  return hit.samples
 }
 
-function cacheSet(lutId: number, hash: string, parsed: ParsedLut): void {
+function cacheDelete(lutId: number): void {
+  const hit = cache.get(lutId)
+  if (!hit) return
   cache.delete(lutId)
-  cache.set(lutId, { hash, parsed })
-  while (cache.size > CACHE_LIMIT) {
+  cacheBytes -= hit.bytes
+}
+
+function cacheSet(lutId: number, hash: string, parsed: ParsedLutSamples): void {
+  cacheDelete(lutId)
+  const samples: ParsedLutSamples = {
+    size: parsed.size,
+    domainMin: parsed.domainMin,
+    domainMax: parsed.domainMax,
+    data: parsed.data
+  }
+  const bytes = samples.data.byteLength
+  cache.set(lutId, { hash, samples, bytes })
+  cacheBytes += bytes
+  while (cacheBytes > CACHE_BYTES && cache.size > 1) {
     const oldest = cache.keys().next().value as number
-    cache.delete(oldest)
+    cacheDelete(oldest)
   }
 }
 
@@ -104,19 +131,25 @@ export function hashContent(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex').slice(0, 32)
 }
 
-export function ingestLutFile(rootId: number, rootPath: string, absPath: string): IngestResult {
+export async function ingestLutFile(
+  rootId: number,
+  rootPath: string,
+  absPath: string
+): Promise<IngestResult> {
   const db = getDb()
   const s = stmts()
   const existing = s.byPath.get(absPath) as LutRow | undefined
   const now = Date.now()
 
-  let stat: ReturnType<typeof statSync>
+  // 必须走异步 fs：库常常放在网络盘（SMB）上，同步 stat 会串行等待每次往返，
+  // 上千支 LUT 足以把主进程阻塞几十秒
+  let stat: Stats
   try {
-    stat = statSync(absPath)
+    stat = await fsp.stat(absPath)
   } catch {
     if (existing) {
       db.prepare("UPDATE lut SET status = 'missing' WHERE id = ?").run(existing.id)
-      cache.delete(existing.id)
+      cacheDelete(existing.id)
       return { action: 'missing' }
     }
     return { action: 'missing' }
@@ -136,36 +169,72 @@ export function ingestLutFile(rootId: number, rootPath: string, absPath: string)
     return { action: 'unchanged' }
   }
 
-  let buf: Buffer
-  try {
-    buf = readFileSync(absPath)
-  } catch {
-    if (existing) {
-      db.prepare("UPDATE lut SET status = 'missing' WHERE id = ?").run(existing.id)
-      cache.delete(existing.id)
-      return { action: 'missing' }
-    }
-    return { action: 'missing' }
-  }
-
-  const hash = hashContent(buf)
-  if (existing && existing.hash === hash && existing.status === 'valid') {
-    // 内容没变（例如只是 touch 过文件）：刷新元信息后跳过解析
-    s.updateMeta.run(mtime, fileSize, existing.id)
-    return { action: 'unchanged' }
-  }
-
   const fileName = basename(absPath)
   const rel = relative(rootPath, dirname(absPath))
   const dirName = rel === '' || rel === '.' ? '' : rel.split(/[\\/]/).join(' / ')
 
-  let parsed: ParsedLut
+  const markMissing = (): IngestResult => {
+    if (existing) {
+      db.prepare("UPDATE lut SET status = 'missing' WHERE id = ?").run(existing.id)
+      cacheDelete(existing.id)
+    }
+    return { action: 'missing' }
+  }
+
+  let loaded: ParsedLutFile
   try {
-    parsed = parseLut(buf.toString('utf8'), fileName)
+    // 读取 + 哈希 + 解析全部在 worker：大文件 / 网络盘不会阻塞主进程
+    loaded = await getLutPool().parse(absPath, fileName)
   } catch (e) {
-    const message = e instanceof ParseError ? e.message : String(e)
-    upsertInvalid(rootId, absPath, fileName, dirName, hash, message, existing, now, mtime, fileSize)
-    return { action: 'invalid', error: message }
+    const workerErr = e instanceof LutWorkerError ? e : null
+    if (workerErr?.stage === 'read') return markMissing()
+    if (workerErr?.stage === 'parse') {
+      const hash = workerErr.hash ?? existing?.hash ?? ''
+      if (existing && hash && existing.hash === hash && existing.status === 'invalid') {
+        s.updateMeta.run(mtime, fileSize, existing.id)
+        return { action: 'unchanged' }
+      }
+      upsertInvalid(
+        rootId,
+        absPath,
+        fileName,
+        dirName,
+        hash,
+        workerErr.message,
+        existing,
+        now,
+        mtime,
+        fileSize
+      )
+      return { action: 'invalid', error: workerErr.message }
+    }
+
+    // worker 池不可用：退回主线程兜底（读文件仍是异步）
+    let buf: Buffer
+    try {
+      buf = await fsp.readFile(absPath)
+    } catch {
+      return markMissing()
+    }
+    const hash = hashContent(buf)
+    if (existing && existing.hash === hash && existing.status === 'valid') {
+      s.updateMeta.run(mtime, fileSize, existing.id)
+      return { action: 'unchanged' }
+    }
+    try {
+      loaded = { hash, parsed: parseLut(buf.toString('utf8'), fileName) }
+    } catch (e2) {
+      const message = e2 instanceof ParseError ? e2.message : String(e2)
+      upsertInvalid(rootId, absPath, fileName, dirName, hash, message, existing, now, mtime, fileSize)
+      return { action: 'invalid', error: message }
+    }
+  }
+
+  const { hash, parsed } = loaded
+  if (existing && existing.hash === hash && existing.status === 'valid') {
+    // 内容没变（例如只是 touch 过文件）：刷新元信息后跳过写入
+    s.updateMeta.run(mtime, fileSize, existing.id)
+    return { action: 'unchanged' }
   }
 
   const name = pickDisplayName(parsed.title, fileName)
@@ -231,7 +300,7 @@ function upsertInvalid(
     db.prepare(
       "UPDATE lut SET status='invalid', error=?, hash=?, file_name=?, dir_name=?, mtime=?, size=? WHERE id=?"
     ).run(error, hash, fileName, dirName, mtime, fileSize, existing.id)
-    cache.delete(existing.id)
+    cacheDelete(existing.id)
   } else {
     db.prepare(
       `INSERT INTO lut (root_id, name, file_name, path, dir_name, format, size_n, domain_min,
@@ -353,27 +422,49 @@ export function getLutMeta(lutId: number): LutMeta | null {
   return rowToMeta(row, tagIds)
 }
 
-/** 按需解析并返回 LUT 浮点数据（带内存缓存） */
-export function getLutData(lutId: number): LutData {
+/** 按需解析并返回 LUT 浮点数据（带内存缓存）。网络盘上读取必须异步。 */
+export async function getLutData(lutId: number): Promise<LutData> {
   const db = getDb()
   const row = db.prepare('SELECT * FROM lut WHERE id = ?').get(lutId) as LutRow | undefined
   if (!row) throw new Error(`LUT 不存在：${lutId}`)
   if (row.status !== 'valid') throw new Error(`LUT 不可用（${row.status}）`)
 
-  let parsed = cacheGet(lutId, row.hash)
-  if (!parsed) {
-    const buf = readFileSync(row.path)
-    parsed = parseLut(buf.toString('utf8'), row.file_name)
-    cacheSet(lutId, row.hash, parsed)
+  let samples = cacheGet(lutId, row.hash)
+  if (!samples) {
+    const pending = pendingLoads.get(lutId)
+    if (pending) {
+      samples = await pending
+    } else {
+      const task = (async (): Promise<ParsedLutSamples> => {
+        let parsed: ParsedLut
+        try {
+          // 网络盘读取 + 大文本解析都在 worker 里完成，主进程保持响应
+          parsed = (await getLutPool().parse(row.path, row.file_name)).parsed
+        } catch (e) {
+          // 真实的读取/解析错误直接抛出；仅 worker 不可用时才回退主线程
+          if (e instanceof LutWorkerError && e.stage) throw e
+          const buf = await fsp.readFile(row.path)
+          parsed = parseLut(buf.toString('utf8'), row.file_name)
+        }
+        cacheSet(lutId, row.hash, parsed)
+        return parsed
+      })()
+      pendingLoads.set(lutId, task)
+      try {
+        samples = await task
+      } finally {
+        pendingLoads.delete(lutId)
+      }
+    }
   }
 
   // Float32Array → 独立 ArrayBuffer（避免共享底层 buffer 被复用）
-  const copy = new Float32Array(parsed.data)
+  const copy = new Float32Array(samples.data)
   return {
     lutId,
-    size: parsed.size,
-    domainMin: parsed.domainMin,
-    domainMax: parsed.domainMax,
+    size: samples.size,
+    domainMin: samples.domainMin,
+    domainMax: samples.domainMax,
     data: copy.buffer
   }
 }
@@ -397,7 +488,7 @@ export function setLutTags(lutId: number, tagIds: number[]): void {
 }
 
 export function invalidateCache(lutId: number): void {
-  cache.delete(lutId)
+  cacheDelete(lutId)
 }
 
 function stripExt(fileName: string): string {

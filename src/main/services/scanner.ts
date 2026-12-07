@@ -13,8 +13,8 @@ type Task = TaskLike
 const PHOTO_CONCURRENCY = 8
 /** 每批写入的行数：批量事务把逐行 fsync 合并成一次 */
 const PHOTO_BATCH = 200
-/** LUT 解析是同步的：批次不宜过大，避免大文件批量导入时长时间阻塞主进程 */
-const LUT_BATCH = 32
+/** LUT 的 stat / 读文件走异步 IO，网络盘上并发可以显著缩短总耗时 */
+const LUT_CONCURRENCY = 8
 const DIR_BATCH = 500
 /** 每轮并发 readdir 的目录数 */
 const READDIR_BATCH = 64
@@ -219,24 +219,22 @@ async function scanLuts(
   seenPaths: Set<string>,
   stats: IndexUpdated
 ): Promise<void> {
-  const db = getDb()
-  // ingestLutFile 是同步实现：按批放进事务，省掉逐条提交的 fsync
-  for (let i = 0; i < targets.length; i += LUT_BATCH) {
-    if (isCancelled(task)) break
-    const chunk = targets.slice(i, i + LUT_BATCH)
-    db.transaction(() => {
-      for (const abs of chunk) {
-        if (isCancelled(task)) return
-        seenPaths.add(abs)
-        task.done++
-        reportProgress(task, basename(abs))
-        const res = ingestLutFile(rootId, rootPath, abs)
-        if (res.action === 'added') stats.added++
-        else if (res.action === 'updated') stats.updated++
-        else if (res.action === 'invalid') stats.updated++
-      }
-    })()
-  }
+  // 每支 LUT 的 stat / read 都是异步的（网络盘必需），并发 8 路
+  await runPool(
+    targets,
+    LUT_CONCURRENCY,
+    async (abs) => {
+      if (isCancelled(task)) return
+      seenPaths.add(abs)
+      task.done++
+      reportProgress(task, basename(abs))
+      const res = await ingestLutFile(rootId, rootPath, abs)
+      if (res.action === 'added') stats.added++
+      else if (res.action === 'updated') stats.updated++
+      else if (res.action === 'invalid') stats.updated++
+    },
+    () => isCancelled(task)
+  )
 }
 
 /* ------------------------------------------------------------------ */

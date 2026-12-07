@@ -213,9 +213,9 @@ export function registerIpc(win: BrowserWindow): void {
     }
   )
 
-  ipcMain.handle(IPC.lutData, (_e, payload: { lutId: number }) => {
+  ipcMain.handle(IPC.lutData, async (_e, payload: { lutId: number }) => {
     try {
-      return ok<LutData>(getLutData(payload.lutId))
+      return ok<LutData>(await getLutData(payload.lutId))
     } catch (e) {
       return mapErr(e)
     }
@@ -498,7 +498,7 @@ export function registerIpc(win: BrowserWindow): void {
         if (!row) return err('E_PHOTO_DECODE', '照片不存在')
 
         const preview = await decodePreview(row.path, payload.maxSize)
-        const lutData = getLutData(payload.lutId)
+        const lutData = await getLutData(payload.lutId)
         const sampler = toSampler(lutData)
         const out = applyLutRgba8(
           new Uint8Array(preview.data),
