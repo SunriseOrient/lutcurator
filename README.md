@@ -7,7 +7,7 @@
 <p align="center"><b>免费开源的 LUT 管理与照片调色预览工作台</b></p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.1.0-4c9aff" />
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.0-4c9aff" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-4ec97f" />
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6" />
   <img alt="electron" src="https://img.shields.io/badge/Electron-33-47848F" />
@@ -36,8 +36,9 @@
 | **双浏览模式** | **LUT 浏览**：一张底图 × 全部 LUT 铺成网格，横向比较色彩；**相片浏览**：一支 LUT × 整组照片，快速判断风格是否适合整套拍摄 |
 | **实时 GPU 渲染** | WebGL2 渲染，网格滚动流畅，缩略图密度三档可调 |
 | **像素级对比** | 点击任意网格单元弹出对比窗，原图 / LUT 效果分割对比，中线可拖动，强度 0–100% 连续混合 |
-| **LUT 库管理** | 引用本地或 SMB 目录并递归扫描，支持 `.cube` / `.3dl`，网格 16³–65³，自动校验与失效检测 |
-| **标签与排序** | 创建 / 重命名 / 删除 / 筛选标签；按名称、加入时间、最近使用排序，或拖拽自定义顺序 |
+| **LUT 库管理** | 引用本地或 SMB 目录并递归扫描，支持 `.cube` / `.3dl`，网格 16³–65³，自动校验与失效检测；按目录分组、可折叠 |
+| **标签与排序** | 创建 / 重命名 / 删除 / 筛选标签；按名称、加入时间、最近使用、评分排序，或拖拽自定义顺序 |
+| **五星评分** | LUT 与照片独立评分，卡片与对比弹窗均可打分；支持按星级多选筛选、批量评分 |
 | **批量导出** | 单张、当前目录、筛选结果或手动多选；JPEG / PNG / TIFF，命名模板、覆盖策略、保留 EXIF / ICC |
 | **任务中心** | 扫描与导出共用任务队列，状态栏实时显示进度并可取消 |
 | **沉浸式界面** | 自绘标题栏、暗 / 亮主题，侧栏与分区可拖拽调整，快捷键覆盖浏览、对比与强度调节 |
@@ -139,7 +140,7 @@ npx electron .
 
 ## 版本边界
 
-v0.1.0 聚焦 sRGB 照片工作流，刻意保持克制：
+v0.2.0 继续聚焦 sRGB 照片工作流，刻意保持克制：
 
 - 不支持 RAW / HEIC；
 - 不做曝光、色温、曲线、直方图等编辑功能；
@@ -147,6 +148,7 @@ v0.1.0 聚焦 sRGB 照片工作流，刻意保持克制：
 
 ## 文档
 
+- [更新日志](CHANGELOG.md)
 - [需求说明书](docs/requirements.md)
 - [详细设计](docs/design.md)
 - [界面线框](docs/mockups/layout-two-column.html)

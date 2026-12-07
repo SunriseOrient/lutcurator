@@ -1,6 +1,6 @@
 {
   "name": "lutcurator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "LUTelier — 免费开源的 LUT 管理与照片调色预览工作台",
   "main": "./out/main/index.js",
   "author": "Sun Rising",
