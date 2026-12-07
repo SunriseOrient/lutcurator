@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { useLibraryStore } from '../stores/library'
 import { usePreviewStore } from '../stores/preview'
 import { useSettingsStore } from '../stores/settings'
@@ -53,6 +53,39 @@ const lutsByDir = computed(() => {
 })
 
 const lutRoots = computed(() => library.roots.filter((r) => r.kind === 'lut'))
+
+/* ------------------------------------------------------------------ */
+/* LUT 分组折叠（状态持久化在本地 localStorage，不写数据库）             */
+/* ------------------------------------------------------------------ */
+
+const COLLAPSE_KEY = 'lutelier.lutGroupsCollapsed'
+
+function loadCollapsedGroups(): string[] {
+  try {
+    const raw = localStorage.getItem(COLLAPSE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const collapsedGroups = reactive(new Set<string>(loadCollapsedGroups()))
+
+function isGroupCollapsed(name: string): boolean {
+  return collapsedGroups.has(name)
+}
+
+function toggleGroup(name: string): void {
+  if (collapsedGroups.has(name)) collapsedGroups.delete(name)
+  else collapsedGroups.add(name)
+  try {
+    localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...collapsedGroups]))
+  } catch {
+    // localStorage 不可用时仅影响持久化，不影响折叠本身
+  }
+}
 
 async function addPhotoRoot(): Promise<void> {
   const res = await window.lutelier.dir.pick('photo')
@@ -294,25 +327,37 @@ function closeLutSearch(): void {
       </div>
       <div class="pane-body">
         <template v-for="[dirName, list] in lutsByDir" :key="dirName">
-          <div class="group-head">{{ dirName }}</div>
           <button
-            v-for="lut in list"
-            :key="lut.id"
-            class="lut-item"
-            :class="{ on: preview.effectiveLutId === lut.id, bad: lut.status !== 'valid' }"
-            :title="lut.status === 'invalid' ? lut.error : lut.path"
-            draggable="true"
-            @click="selectLut(lut.id)"
-            @dragstart="onDragStart(lut.id, $event)"
-            @dragover.prevent
-            @drop.prevent="onDrop(lut.id)"
+            class="group-head"
+            :class="{ 'has-active': list.some((l) => l.id === preview.effectiveLutId) }"
+            :aria-expanded="!isGroupCollapsed(dirName)"
+            :title="isGroupCollapsed(dirName) ? '展开分组' : '折叠分组'"
+            @click="toggleGroup(dirName)"
           >
-            <span class="dot" />
-            <span class="name">{{ lut.name }}</span>
-            <span v-if="lut.format === '3dl'" class="badge">3dl</span>
-            <span v-if="lut.status === 'missing'" class="badge warn">失效</span>
-            <span v-if="lut.status === 'invalid'" class="badge warn">错误</span>
+            <span class="group-caret" :class="{ open: !isGroupCollapsed(dirName) }">▶</span>
+            <span class="group-name">{{ dirName }}</span>
+            <span class="group-count">{{ list.length }}</span>
           </button>
+          <template v-if="!isGroupCollapsed(dirName)">
+            <button
+              v-for="lut in list"
+              :key="lut.id"
+              class="lut-item"
+              :class="{ on: preview.effectiveLutId === lut.id, bad: lut.status !== 'valid' }"
+              :title="lut.status === 'invalid' ? lut.error : lut.path"
+              draggable="true"
+              @click="selectLut(lut.id)"
+              @dragstart="onDragStart(lut.id, $event)"
+              @dragover.prevent
+              @drop.prevent="onDrop(lut.id)"
+            >
+              <span class="dot" />
+              <span class="name">{{ lut.name }}</span>
+              <span v-if="lut.format === '3dl'" class="badge">3dl</span>
+              <span v-if="lut.status === 'missing'" class="badge warn">失效</span>
+              <span v-if="lut.status === 'invalid'" class="badge warn">错误</span>
+            </button>
+          </template>
         </template>
         <div v-if="preview.filteredLuts.length === 0" class="empty-hint">
           {{ lutRoots.length === 0 ? '尚未添加 LUT 目录' : '没有匹配的 LUT' }}
@@ -510,12 +555,46 @@ function closeLutSearch(): void {
 }
 
 .group-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
   padding: 8px 10px 3px;
+  border: none;
+  background: none;
+  text-align: left;
   font-size: 10.5px;
   color: var(--text-dim-2);
   white-space: nowrap;
   overflow: hidden;
+  cursor: pointer;
+}
+.group-head:hover {
+  color: var(--text-dim);
+}
+/* 折叠组里包含当前生效 LUT 时给出提示 */
+.group-head.has-active {
+  color: var(--accent);
+}
+.group-caret {
+  width: 9px;
+  flex: none;
+  font-size: 8px;
+  opacity: 0.7;
+  transition: transform 0.12s;
+}
+.group-caret.open {
+  transform: rotate(90deg);
+}
+.group-name {
+  flex: 1;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+.group-count {
+  flex: none;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
 }
 
 .lut-item {

@@ -924,6 +924,9 @@ Justified 按行推进，顺序严格从左到右、从上到下，符合按拍�
 - 点击放大镜会在标题栏下方展开输入框；**回车**把关键词写入 `preview.lutQuery`，
   按 LUT 名称 / 文件名过滤 `filteredLuts`，左栏列表与 LUT 浏览网格共用同一份结果。
 - 再次点击放大镜或按 `Esc` 清除过滤并收起输入框。
+- LUT 列表按 `dirName` 分组；组标题显示该组（过滤后）数量，点击可折叠/展开。
+  折叠状态保存在渲染进程 `localStorage`（键 `lutelier.lutGroupsCollapsed`），不写数据库，
+  重启后保留。
 
 #### 对比弹窗最大化
 
