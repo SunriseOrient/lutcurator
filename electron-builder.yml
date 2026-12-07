@@ -15,6 +15,8 @@ asarUnpack:
   - node_modules/better-sqlite3/**
   - node_modules/sharp/**
   - node_modules/@img/**
+  # worker_threads 从 asar 外加载更可靠（main 下含 lutWorker.js 及其共享 chunk）
+  - out/main/**
 win:
   icon: resources/icon.ico
   target:

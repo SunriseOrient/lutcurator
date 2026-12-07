@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { SCHEMA_SQL, SCHEMA_VERSION } from './schema'
+import { MIGRATION_V2_SQL, SCHEMA_SQL, SCHEMA_VERSION } from './schema'
 
 let db: Database.Database | null = null
 
@@ -13,6 +13,8 @@ export function getDb(): Database.Database {
   const file = join(dir, 'lutelier.db')
   db = new Database(file)
   db.pragma('journal_mode = WAL')
+  // WAL 下 NORMAL 不会损坏数据库，只可能丢最后一次提交；相比 FULL 省掉每条提交的 fsync
+  db.pragma('synchronous = NORMAL')
   db.pragma('foreign_keys = ON')
   migrate(db)
   return db
@@ -27,7 +29,10 @@ function migrate(conn: Database.Database): void {
   if (current >= SCHEMA_VERSION) return
 
   const tx = conn.transaction(() => {
-    conn.exec(SCHEMA_SQL)
+    // 全新数据库：建表 SQL 已包含最新列与索引
+    if (current < 1) conn.exec(SCHEMA_SQL)
+    // 从 v1 升级：补列与索引（全新库跳过，避免重复 ALTER）
+    if (current >= 1 && current < 2) conn.exec(MIGRATION_V2_SQL)
     conn.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION)
   })
   tx()

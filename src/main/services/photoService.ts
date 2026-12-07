@@ -1,5 +1,6 @@
 import sharp from 'sharp'
 import exifr from 'exifr'
+import { normalize } from 'node:path'
 import type { PhotoExif, PhotoMeta, PhotoSort } from '@shared/types'
 import { getDb } from '../db'
 
@@ -14,21 +15,64 @@ export interface PreviewBuffer {
   data: Buffer
 }
 
-const previewCache = new Map<string, PreviewBuffer>()
-const PREVIEW_CACHE_LIMIT = 24
+/**
+ * 预览缓存按「字节」计量而不是条数：对比弹窗用的 2048/3072 纹理单张就有
+ * 16~38MB，按条数封顶很容易把主进程撑到 GB 级。网格与弹窗分两个池，
+ * 避免弹窗大图把缩略图全部挤掉。
+ */
+interface CachePool {
+  map: Map<string, PreviewBuffer>
+  bytes: number
+  limit: number
+}
+
+const GRID_CACHE_BYTES = 96 * 1024 * 1024
+const MODAL_CACHE_BYTES = 192 * 1024 * 1024
+/** 大于该尺寸视为弹窗用大图（网格最大 1024） */
+const MODAL_SIZE_THRESHOLD = 1024
+
+const gridCache: CachePool = { map: new Map(), bytes: 0, limit: GRID_CACHE_BYTES }
+const modalCache: CachePool = { map: new Map(), bytes: 0, limit: MODAL_CACHE_BYTES }
+
+function poolFor(maxSize: number): CachePool {
+  return maxSize > MODAL_SIZE_THRESHOLD ? modalCache : gridCache
+}
+
+function cacheGet(pool: CachePool, key: string): PreviewBuffer | null {
+  const hit = pool.map.get(key)
+  if (!hit) return null
+  // LRU：命中后移到末尾
+  pool.map.delete(key)
+  pool.map.set(key, hit)
+  return hit
+}
+
+function cacheSet(pool: CachePool, key: string, value: PreviewBuffer): void {
+  const old = pool.map.get(key)
+  if (old) {
+    pool.bytes -= old.data.length
+    pool.map.delete(key)
+  }
+  pool.map.set(key, value)
+  pool.bytes += value.data.length
+  // 至少保留 1 条，避免单条就超过预算时把自己也淘汰掉
+  while (pool.bytes > pool.limit && pool.map.size > 1) {
+    const oldest = pool.map.keys().next().value as string
+    const evicted = pool.map.get(oldest)
+    pool.map.delete(oldest)
+    if (evicted) pool.bytes -= evicted.data.length
+  }
+}
 
 /**
  * 解码为 sRGB 的 RGBA8 原始像素。
  * 必须走 toColourspace('srgb')：带 AdobeRGB/ProPhoto ICC 的 JPEG 若当 sRGB 处理会整体偏色。
  */
 export async function decodePreview(absPath: string, maxSize: number): Promise<PreviewBuffer> {
+  const pool = poolFor(maxSize)
   const key = `${absPath}@${maxSize}`
-  const hit = previewCache.get(key)
-  if (hit) {
-    previewCache.delete(key)
-    previewCache.set(key, hit)
-    return hit
-  }
+  const hit = cacheGet(pool, key)
+  if (hit) return hit
 
   const { data, info } = await sharp(absPath)
     .rotate() // 按 EXIF 方向摆正
@@ -39,11 +83,7 @@ export async function decodePreview(absPath: string, maxSize: number): Promise<P
     .toBuffer({ resolveWithObject: true })
 
   const out: PreviewBuffer = { width: info.width, height: info.height, data }
-  previewCache.set(key, out)
-  while (previewCache.size > PREVIEW_CACHE_LIMIT) {
-    const oldest = previewCache.keys().next().value as string
-    previewCache.delete(oldest)
-  }
+  cacheSet(pool, key, out)
   return out
 }
 
@@ -111,13 +151,16 @@ export function listPhotos(opts: {
   const params: unknown[] = []
 
   if (opts.dirPath) {
+    // 数据库里保存的是 OS 原生分隔符（Windows 为反斜杠），调用方可能传 '/'，
+    // 统一 normalize 再比较，避免同一目录因分隔符不同查不到照片
+    const dirPath = normalize(opts.dirPath)
     if (opts.recursive) {
       // 用 '!' 作为 LIKE 转义符：Windows 路径里的反斜杠不是 LIKE 元字符，无需转义
       where.push("(p.dir_path = ? OR p.dir_path LIKE ? ESCAPE '!')")
-      params.push(opts.dirPath, `${escapeLike(opts.dirPath)}${sep()}%`)
+      params.push(dirPath, `${escapeLike(dirPath)}${sep()}%`)
     } else {
       where.push('p.dir_path = ?')
-      params.push(opts.dirPath)
+      params.push(dirPath)
     }
   }
 
@@ -130,8 +173,13 @@ export function listPhotos(opts: {
     orderSql = 'ORDER BY p.indexed_at DESC'
   }
 
+  // 显式列：避免 SELECT * 把无关列带进跨进程传输
   const rows = db
-    .prepare(`SELECT * FROM photo p ${whereSql} ${orderSql}`)
+    .prepare(
+      `SELECT p.id, p.root_id, p.path, p.dir_path, p.name, p.ext, p.mtime, p.size,
+              p.width, p.height, p.exif
+       FROM photo p ${whereSql} ${orderSql}`
+    )
     .all(...params) as PhotoRow[]
 
   return rows.map(rowToPhoto)

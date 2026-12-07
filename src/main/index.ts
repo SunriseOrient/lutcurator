@@ -1,8 +1,9 @@
 import { app, BrowserWindow, shell } from 'electron'
-import { join } from 'node:path'
+import { join, normalize } from 'node:path'
 import { promises as fs } from 'node:fs'
 import { registerIpc } from './ipc'
 import { getDb, closeDb } from './db'
+import { disposeLutPool } from './services/lutPool'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -24,9 +25,14 @@ async function seedRoots(): Promise<void> {
   ]
   for (const [p, kind] of entries) {
     if (!p) continue
-    const exists = db.prepare('SELECT 1 FROM root WHERE path = ?').get(p)
+    const path = normalize(p)
+    const exists = db.prepare('SELECT 1 FROM root WHERE path = ?').get(path)
     if (!exists) {
-      db.prepare('INSERT INTO root (path, kind, added_at) VALUES (?,?,?)').run(p, kind, Date.now())
+      db.prepare('INSERT INTO root (path, kind, added_at) VALUES (?,?,?)').run(
+        path,
+        kind,
+        Date.now()
+      )
     }
   }
 }
@@ -159,5 +165,6 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  disposeLutPool()
   closeDb()
 })

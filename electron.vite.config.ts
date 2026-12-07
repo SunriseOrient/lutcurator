@@ -10,7 +10,11 @@ export default defineConfig({
     },
     build: {
       rollupOptions: {
-        input: { index: resolve('src/main/index.ts') }
+        input: {
+          index: resolve('src/main/index.ts'),
+          // 导出用的 LUT 计算 worker（由 lutPool 以 worker_threads 加载）
+          lutWorker: resolve('src/main/services/lutWorker.ts')
+        }
       }
     }
   },

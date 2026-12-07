@@ -63,18 +63,35 @@ function toExifDate(v: unknown): string | undefined {
   return undefined
 }
 
-export async function readSharpExif(absPath: string): Promise<SharpExif | null> {
-  let raw: Record<string, unknown> | undefined
+const EXIFR_OPTIONS = {
+  tiff: true,
+  exif: true,
+  translateValues: false,
+  reviveValues: true
+} as const
+
+/** 从 sharp metadata() 已读出的 EXIF Buffer 解析，省掉再一次打开文件 */
+export async function readSharpExifBuffer(exif: Buffer | undefined): Promise<SharpExif | null> {
+  if (!exif || exif.length === 0) return null
   try {
-    raw = (await exifr.parse(absPath, {
-      tiff: true,
-      exif: true,
-      translateValues: false,
-      reviveValues: true
-    })) as Record<string, unknown> | undefined
+    const raw = (await exifr.parse(exif, EXIFR_OPTIONS)) as Record<string, unknown> | undefined
+    return buildSharpExif(raw)
   } catch {
     return null
   }
+}
+
+export async function readSharpExif(absPath: string): Promise<SharpExif | null> {
+  let raw: Record<string, unknown> | undefined
+  try {
+    raw = (await exifr.parse(absPath, EXIFR_OPTIONS)) as Record<string, unknown> | undefined
+  } catch {
+    return null
+  }
+  return buildSharpExif(raw)
+}
+
+function buildSharpExif(raw: Record<string, unknown> | undefined | null): SharpExif | null {
   if (!raw) return null
 
   const IFD0: Record<string, unknown> = {}

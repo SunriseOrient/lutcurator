@@ -86,7 +86,18 @@ function draw(): boolean {
     intensity: preview.intensity,
     split: preview.split,
     width: w,
-    height: h
+    height: h,
+    bucket: 'modal'
+  })
+}
+
+/** 拖动分割线 / 强度滑杆时每个指针事件都重绘一次太重，合并到每帧一次 */
+let drawFrame = 0
+function scheduleDraw(): void {
+  if (drawFrame) return
+  drawFrame = requestAnimationFrame(() => {
+    drawFrame = 0
+    draw()
   })
 }
 
@@ -96,7 +107,7 @@ async function loadAndDraw(): Promise<void> {
   errorMsg.value = ''
   layoutBox()
   try {
-    const photoOk = await ensurePhoto(photo.value.id, settings.modalTextureSize)
+    const photoOk = await ensurePhoto(photo.value.id, settings.modalTextureSize, 'modal')
     if (!photoOk) throw new Error('无法加载照片')
     const lutOk = await ensureLut(lut.value.id)
     if (!lutOk) throw new Error('无法加载 LUT')
@@ -129,7 +140,7 @@ function updateSplit(e: PointerEvent): void {
   if (!box) return
   const rect = box.getBoundingClientRect()
   preview.setSplit((e.clientX - rect.left) / rect.width)
-  draw()
+  scheduleDraw()
 }
 
 function onIntensity(v: number): void {
@@ -169,7 +180,7 @@ onMounted(async () => {
   if (stageRef.value) {
     resizeObs = new ResizeObserver(() => {
       layoutBox()
-      draw()
+      scheduleDraw()
     })
     resizeObs.observe(stageRef.value)
   }
@@ -179,6 +190,7 @@ onMounted(async () => {
 onUnmounted(() => {
   disposed = true
   resizeObs?.disconnect()
+  if (drawFrame) cancelAnimationFrame(drawFrame)
   window.removeEventListener('keydown', onKey)
 })
 
@@ -208,7 +220,7 @@ watch(
 // 强度变化（滑杆或快捷键）统一由这里触发重绘
 watch(
   () => [preview.intensity, preview.bypassLut],
-  () => draw()
+  () => scheduleDraw()
 )
 </script>
 

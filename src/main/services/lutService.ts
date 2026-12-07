@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, dirname, relative } from 'node:path'
+import type Database from 'better-sqlite3'
 import type { LutMeta, LutSort, LutData } from '@shared/types'
 import { parseLut, ParseError, type ParsedLut } from '@shared/lut-format'
 import { getDb } from '../db'
@@ -22,6 +23,42 @@ interface LutRow {
   sort_order: number
   created_at: number
   last_used_at: number | null
+  mtime: number | null
+  size: number | null
+}
+
+interface Stmts {
+  byPath: Database.Statement
+  updateMeta: Database.Statement
+  update: Database.Statement
+  insert: Database.Statement
+  maxOrder: Database.Statement
+}
+
+const stmtCache = new WeakMap<object, Stmts>()
+
+/** 预编译语句复用：扫描时每个文件都 prepare 一次会被放大成明显的开销 */
+function stmts(): Stmts {
+  const db = getDb()
+  let s = stmtCache.get(db)
+  if (!s) {
+    s = {
+      byPath: db.prepare('SELECT * FROM lut WHERE path = ?'),
+      updateMeta: db.prepare('UPDATE lut SET mtime = ?, size = ? WHERE id = ?'),
+      update: db.prepare(
+        `UPDATE lut SET name=?, file_name=?, dir_name=?, format=?, size_n=?, domain_min=?,
+          domain_max=?, hash=?, status='valid', error=NULL, warnings=?, mtime=?, size=? WHERE id=?`
+      ),
+      insert: db.prepare(
+        `INSERT INTO lut (root_id, name, file_name, path, dir_name, format, size_n, domain_min,
+          domain_max, hash, status, warnings, sort_order, created_at, mtime, size)
+         VALUES (?,?,?,?,?,?,?,?,?,?,'valid',?,?,?,?,?)`
+      ),
+      maxOrder: db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM lut')
+    }
+    stmtCache.set(db, s)
+  }
+  return s
 }
 
 /* ------------------------------------------------------------------ */
@@ -69,7 +106,8 @@ export function hashContent(buf: Buffer): string {
 
 export function ingestLutFile(rootId: number, rootPath: string, absPath: string): IngestResult {
   const db = getDb()
-  const existing = db.prepare('SELECT * FROM lut WHERE path = ?').get(absPath) as LutRow | undefined
+  const s = stmts()
+  const existing = s.byPath.get(absPath) as LutRow | undefined
   const now = Date.now()
 
   let stat: ReturnType<typeof statSync>
@@ -82,6 +120,20 @@ export function ingestLutFile(rootId: number, rootPath: string, absPath: string)
       return { action: 'missing' }
     }
     return { action: 'missing' }
+  }
+
+  const mtime = Math.round(stat.mtimeMs)
+  const fileSize = stat.size
+
+  // 快速路径：mtime + size 未变就不读文件、不算哈希。
+  // 大型 LUT 收藏每次扫描重读全部文件是启动慢的主要原因之一。
+  if (
+    existing &&
+    existing.status !== 'missing' &&
+    existing.mtime === mtime &&
+    existing.size === fileSize
+  ) {
+    return { action: 'unchanged' }
   }
 
   let buf: Buffer
@@ -98,6 +150,8 @@ export function ingestLutFile(rootId: number, rootPath: string, absPath: string)
 
   const hash = hashContent(buf)
   if (existing && existing.hash === hash && existing.status === 'valid') {
+    // 内容没变（例如只是 touch 过文件）：刷新元信息后跳过解析
+    s.updateMeta.run(mtime, fileSize, existing.id)
     return { action: 'unchanged' }
   }
 
@@ -110,7 +164,7 @@ export function ingestLutFile(rootId: number, rootPath: string, absPath: string)
     parsed = parseLut(buf.toString('utf8'), fileName)
   } catch (e) {
     const message = e instanceof ParseError ? e.message : String(e)
-    upsertInvalid(rootId, absPath, fileName, dirName, hash, message, existing, now)
+    upsertInvalid(rootId, absPath, fileName, dirName, hash, message, existing, now, mtime, fileSize)
     return { action: 'invalid', error: message }
   }
 
@@ -118,10 +172,7 @@ export function ingestLutFile(rootId: number, rootPath: string, absPath: string)
   const warnings = parsed.warnings.join('\n')
 
   if (existing) {
-    db.prepare(
-      `UPDATE lut SET name=?, file_name=?, dir_name=?, format=?, size_n=?, domain_min=?,
-        domain_max=?, hash=?, status='valid', error=NULL, warnings=? WHERE id=?`
-    ).run(
+    s.update.run(
       name,
       fileName,
       dirName,
@@ -131,37 +182,33 @@ export function ingestLutFile(rootId: number, rootPath: string, absPath: string)
       JSON.stringify(parsed.domainMax),
       hash,
       warnings,
+      mtime,
+      fileSize,
       existing.id
     )
     cacheSet(existing.id, hash, parsed)
     return { action: 'updated' }
   }
 
-  const maxOrder = (
-    db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM lut').get() as { m: number }
-  ).m
+  const maxOrder = (s.maxOrder.get() as { m: number }).m
 
-  const info = db
-    .prepare(
-      `INSERT INTO lut (root_id, name, file_name, path, dir_name, format, size_n, domain_min,
-        domain_max, hash, status, warnings, sort_order, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,'valid',?,?,?)`
-    )
-    .run(
-      rootId,
-      name,
-      fileName,
-      absPath,
-      dirName,
-      parsed.format,
-      parsed.size,
-      JSON.stringify(parsed.domainMin),
-      JSON.stringify(parsed.domainMax),
-      hash,
-      warnings,
-      maxOrder + 1,
-      now
-    )
+  const info = s.insert.run(
+    rootId,
+    name,
+    fileName,
+    absPath,
+    dirName,
+    parsed.format,
+    parsed.size,
+    JSON.stringify(parsed.domainMin),
+    JSON.stringify(parsed.domainMax),
+    hash,
+    warnings,
+    maxOrder + 1,
+    now,
+    mtime,
+    fileSize
+  )
 
   cacheSet(Number(info.lastInsertRowid), hash, parsed)
   return { action: 'added' }
@@ -175,20 +222,22 @@ function upsertInvalid(
   hash: string,
   error: string,
   existing: LutRow | undefined,
-  now: number
+  now: number,
+  mtime: number,
+  fileSize: number
 ): void {
   const db = getDb()
   if (existing) {
     db.prepare(
-      "UPDATE lut SET status='invalid', error=?, hash=?, file_name=?, dir_name=? WHERE id=?"
-    ).run(error, hash, fileName, dirName, existing.id)
+      "UPDATE lut SET status='invalid', error=?, hash=?, file_name=?, dir_name=?, mtime=?, size=? WHERE id=?"
+    ).run(error, hash, fileName, dirName, mtime, fileSize, existing.id)
     cache.delete(existing.id)
   } else {
     db.prepare(
       `INSERT INTO lut (root_id, name, file_name, path, dir_name, format, size_n, domain_min,
-        domain_max, hash, status, error, sort_order, created_at)
-       VALUES (?,?,?,?,?,'cube',0,'[0,0,0]','[1,1,1]',?,'invalid',?,?,?)`
-    ).run(rootId, stripExt(fileName), fileName, absPath, dirName, hash, error, 0, now)
+        domain_max, hash, status, error, sort_order, created_at, mtime, size)
+       VALUES (?,?,?,?,?,'cube',0,'[0,0,0]','[1,1,1]',?,'invalid',?,?,?,?,?)`
+    ).run(rootId, stripExt(fileName), fileName, absPath, dirName, hash, error, 0, now, mtime, fileSize)
   }
 }
 
@@ -214,22 +263,23 @@ export function listLuts(opts: { rootId?: number; tagIds?: number[]; sort?: LutS
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
   const orderSql = orderBy(opts.sort ?? 'name')
 
+  // 标签用相关子查询聚合（走 lut_tag 主键索引），避免每次全表扫 lut_tag
   const rows = db
-    .prepare(`SELECT l.* FROM lut l ${whereSql} ${orderSql}`)
-    .all(...params) as LutRow[]
+    .prepare(
+      `SELECT l.*,
+              (SELECT group_concat(lt.tag_id) FROM lut_tag lt WHERE lt.lut_id = l.id) AS tag_ids
+       FROM lut l ${whereSql} ${orderSql}`
+    )
+    .all(...params) as Array<LutRow & { tag_ids: string | null }>
 
-  const tagRows = db.prepare('SELECT lut_id, tag_id FROM lut_tag').all() as Array<{
-    lut_id: number
-    tag_id: number
-  }>
-  const tagMap = new Map<number, number[]>()
-  for (const t of tagRows) {
-    const list = tagMap.get(t.lut_id) ?? []
-    list.push(t.tag_id)
-    tagMap.set(t.lut_id, list)
-  }
-
-  return dedupeNames(rows.map((r) => rowToMeta(r, tagMap.get(r.id) ?? [])))
+  return dedupeNames(
+    rows.map((r) =>
+      rowToMeta(
+        r,
+        r.tag_ids ? r.tag_ids.split(',').map((v) => Number(v)) : []
+      )
+    )
+  )
 }
 
 /**

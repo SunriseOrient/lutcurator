@@ -1,4 +1,4 @@
-import { LutRenderer } from './renderer'
+import { LutRenderer, type PhotoBucket } from './renderer'
 
 /** 网格纹理的默认尺寸；实际值由首选项「预览图质量」决定（见 settings store） */
 export const GRID_TEXTURE_SIZE = 512
@@ -36,7 +36,7 @@ const lutLoaded = new Set<number>()
 const lutPending = new Map<number, Promise<boolean>>()
 
 let inFlight = 0
-const MAX_INFLIGHT = 4
+const MAX_INFLIGHT = 6
 const waiters: Array<() => void> = []
 
 async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
@@ -57,11 +57,15 @@ export function photoKey(photoId: number, size: number): string {
   return `p${photoId}@${size}`
 }
 
-export async function ensurePhoto(photoId: number, size = GRID_TEXTURE_SIZE): Promise<boolean> {
+export async function ensurePhoto(
+  photoId: number,
+  size = GRID_TEXTURE_SIZE,
+  bucket: PhotoBucket = 'grid'
+): Promise<boolean> {
   const r = getRenderer()
   if (!r) return false
   const key = photoKey(photoId, size)
-  if (photoLoaded.has(key) && r.hasPhoto(key)) return true
+  if (photoLoaded.has(key) && r.hasPhoto(key, bucket)) return true
 
   const pending = photoPending.get(key)
   if (pending) return pending
@@ -70,7 +74,7 @@ export async function ensurePhoto(photoId: number, size = GRID_TEXTURE_SIZE): Pr
     const res = await window.lutelier.photo.preview(photoId, size)
     if (!res.ok) throw new Error(res.message)
     // 渲染器可能已淘汰该纹理，但 ensure 时已确认 hasPhoto，无需重复上传
-    getRenderer()!.uploadPhoto(key, res.data.width, res.data.height, res.data.data)
+    getRenderer()!.uploadPhoto(key, res.data.width, res.data.height, res.data.data, bucket)
     photoLoaded.add(key)
     return true
   })
@@ -129,6 +133,13 @@ export interface PaintRequest {
   split?: number
   width: number
   height: number
+  /** 网格缩略图与对比弹窗使用不同的纹理池与绘制路径 */
+  bucket?: PhotoBucket
+  /**
+   * 按目标尺寸 1:1 渲染（不做固定画布缩放）。
+   * 用于 GPU/CPU 一致性自检，避免缩放重采样影响比对结果。
+   */
+  exact?: boolean
 }
 
 /**
@@ -242,7 +253,8 @@ export async function runParityCheck(
     lutId,
     intensity,
     width,
-    height
+    height,
+    exact: true
   })
   if (!ok) throw new Error('GPU 渲染失败')
 
@@ -279,8 +291,9 @@ export function paintToCanvas(target: HTMLCanvasElement, req: PaintRequest): boo
   const r = getRenderer()
   if (!r) return false
 
+  const bucket: PhotoBucket = req.bucket ?? 'grid'
   const key = photoKey(req.photoId, req.photoSize)
-  if (!r.hasPhoto(key)) return false
+  if (!r.hasPhoto(key, bucket)) return false
   if (req.lutId != null && !r.hasLut(req.lutId)) return false
 
   const ctx = target.getContext('2d')
@@ -290,16 +303,22 @@ export function paintToCanvas(target: HTMLCanvasElement, req: PaintRequest): boo
     target.height = req.height
   }
 
-  r.resize(req.width, req.height)
-  r.render(key, req.lutId, { intensity: req.intensity, split: req.split })
+  const opts = { intensity: req.intensity, split: req.split }
 
+  if (bucket === 'modal' || req.exact) {
+    r.renderSized(key, req.lutId, opts, req.width, req.height, bucket)
+    const bmp = r.transferBitmap()
+    ctx.clearRect(0, 0, req.width, req.height)
+    ctx.drawImage(bmp, 0, 0)
+    bmp.close()
+    return true
+  }
+
+  // 网格：固定画布 + 左下角 viewport，源矩形按画布高度换算
+  const { vw, vh } = r.renderFixed(key, req.lutId, opts, req.width / req.height)
   const bmp = r.transferBitmap()
   ctx.clearRect(0, 0, req.width, req.height)
-  ctx.drawImage(bmp, 0, 0)
+  ctx.drawImage(bmp, 0, r.canvasHeight - vh, vw, vh, 0, 0, req.width, req.height)
   bmp.close()
-
-  // 刷新 LRU：本帧用到的纹理不应在后续上传中被优先淘汰
-  r.touchPhoto(key)
-  if (req.lutId != null) r.touchLut(req.lutId)
   return true
 }

@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 export const SCHEMA_SQL = /* sql */ `
 PRAGMA journal_mode = WAL;
@@ -40,11 +40,17 @@ CREATE TABLE IF NOT EXISTS lut (
   warnings     TEXT,
   sort_order   INTEGER NOT NULL DEFAULT 0,
   created_at   INTEGER NOT NULL,
-  last_used_at INTEGER
+  last_used_at INTEGER,
+  mtime        INTEGER,
+  size         INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_lut_root   ON lut(root_id);
 CREATE INDEX IF NOT EXISTS idx_lut_status ON lut(status);
 CREATE INDEX IF NOT EXISTS idx_lut_hash   ON lut(hash);
+CREATE INDEX IF NOT EXISTS idx_lut_name   ON lut(name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_lut_sort   ON lut(sort_order);
+CREATE INDEX IF NOT EXISTS idx_lut_created ON lut(created_at);
+CREATE INDEX IF NOT EXISTS idx_lut_last_used ON lut(last_used_at);
 
 CREATE TABLE IF NOT EXISTS tag (
   id   INTEGER PRIMARY KEY,
@@ -75,9 +81,24 @@ CREATE TABLE IF NOT EXISTS photo (
 );
 CREATE INDEX IF NOT EXISTS idx_photo_dir  ON photo(dir_path);
 CREATE INDEX IF NOT EXISTS idx_photo_root ON photo(root_id);
+CREATE INDEX IF NOT EXISTS idx_photo_dir_name ON photo(dir_path, name COLLATE NOCASE);
 
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+`
+
+/**
+ * v1 → v2：LUT 增加 mtime / size，用于扫描时跳过未变化的文件；
+ * 同时补齐排序与复合查询所需的索引。
+ */
+export const MIGRATION_V2_SQL = /* sql */ `
+ALTER TABLE lut ADD COLUMN mtime INTEGER;
+ALTER TABLE lut ADD COLUMN size INTEGER;
+CREATE INDEX IF NOT EXISTS idx_lut_name   ON lut(name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_lut_sort   ON lut(sort_order);
+CREATE INDEX IF NOT EXISTS idx_lut_created ON lut(created_at);
+CREATE INDEX IF NOT EXISTS idx_lut_last_used ON lut(last_used_at);
+CREATE INDEX IF NOT EXISTS idx_photo_dir_name ON photo(dir_path, name COLLATE NOCASE);
 `

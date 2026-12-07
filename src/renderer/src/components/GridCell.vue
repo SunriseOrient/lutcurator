@@ -28,6 +28,9 @@ const canvasRef = ref<HTMLCanvasElement | null>(null)
 const loading = ref(true)
 const failed = ref(false)
 let disposed = false
+/** 每次渲染递增；异步解码返回后发现序号已变说明已被新请求覆盖 */
+let renderToken = 0
+let intensityTimer: ReturnType<typeof setTimeout> | null = null
 
 async function render(): Promise<void> {
   const canvas = canvasRef.value
@@ -37,6 +40,7 @@ async function render(): Promise<void> {
     return
   }
 
+  const token = ++renderToken
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
   const w = Math.max(1, Math.round(props.width * dpr))
   const cssH = props.thumbHeight ?? props.width / props.aspect
@@ -49,12 +53,12 @@ async function render(): Promise<void> {
     ensurePhoto(props.photoId, settings.gridTextureSize),
     lutPromise
   ])
+  if (disposed || token !== renderToken) return
   if (!photoOk || !lutOk) {
     failed.value = true
     loading.value = false
     return
   }
-  if (disposed) return
 
   const ok = paintToCanvas(canvas, {
     photoId: props.photoId,
@@ -73,13 +77,30 @@ onMounted(() => {
 
 onUnmounted(() => {
   disposed = true
+  if (intensityTimer) clearTimeout(intensityTimer)
 })
 
 watch(
-  () => [props.photoId, props.lutId, props.intensity, props.width, settings.gridTextureSize],
+  () => [props.photoId, props.lutId, props.width, props.thumbHeight, settings.gridTextureSize],
   () => {
     loading.value = true
     void render()
+  }
+)
+
+/**
+ * 强度变化在对比弹窗里是连续拖动的：如果每格立刻重绘，
+ * 背后上百个缩略图会被逐帧重画。这里做 150ms 防抖，拖动稳定后再更新。
+ */
+watch(
+  () => props.intensity,
+  () => {
+    if (props.lutId == null) return
+    if (intensityTimer) clearTimeout(intensityTimer)
+    intensityTimer = setTimeout(() => {
+      intensityTimer = null
+      void render()
+    }, 150)
   }
 )
 </script>

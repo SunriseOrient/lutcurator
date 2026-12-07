@@ -3,11 +3,12 @@ import { promises as fs, existsSync } from 'node:fs'
 import { join, extname, basename } from 'node:path'
 import type { ExportRequest, ExportOptions, PhotoMeta } from '@shared/types'
 import { buildExportFileName, sanitizeFileName } from '@shared/naming'
-import { readSharpExif } from './exifWrite'
+import { readSharpExif, readSharpExifBuffer, type SharpExif } from './exifWrite'
 import { getDb } from '../db'
 import { getLutMeta, getLutData } from './lutService'
 import { listPhotos, getPhoto } from './photoService'
-import { applyLutRgba8, toSampler } from './lutApply'
+import { toSampler } from './lutApply'
+import { getLutPool, type LutWorkerPool } from './lutPool'
 import { isCancelled, reportProgress, type TaskLike } from './taskCenter'
 
 type Task = TaskLike
@@ -77,22 +78,32 @@ export async function runExport(task: Task, req: ExportRequest): Promise<ExportO
 
   const lutSlug = sanitize(lutMeta.name)
   const usedNames = new Set<string>()
+  const pool = getLutPool()
 
-  for (let idx = 0; idx < targets.length; idx++) {
-    if (isCancelled(task)) break
-    const photo = targets[idx]
-    reportProgress(task, photo.name)
+  // 多张照片同时流水：一张在 worker 里算 LUT 时，另一张可以在 native 线程池里
+  // 解码 / 编码。并发上限同时受 worker 数与内存（每张全分辨率 RGBA ~100MB）约束。
+  const concurrency = Math.max(1, Math.min(3, pool.size, targets.length))
+  let nextIndex = 0
 
-    try {
-      await exportOne(photo, req, sampler, lutSlug, idx + 1, usedNames, outcome)
-    } catch (e) {
-      outcome.failed++
-      if (outcome.errors.length < 20) {
-        outcome.errors.push(`${photo.name}：${e instanceof Error ? e.message : String(e)}`)
+  const workerLoop = async (): Promise<void> => {
+    while (!isCancelled(task)) {
+      const idx = nextIndex++
+      if (idx >= targets.length) return
+      const photo = targets[idx]
+      reportProgress(task, photo.name)
+      try {
+        await exportOne(photo, req, sampler, lutSlug, idx + 1, usedNames, outcome, pool)
+      } catch (e) {
+        outcome.failed++
+        if (outcome.errors.length < 20) {
+          outcome.errors.push(`${photo.name}：${e instanceof Error ? e.message : String(e)}`)
+        }
       }
+      task.done++
     }
-    task.done++
   }
+
+  await Promise.all(Array.from({ length: concurrency }, workerLoop))
 
   return outcome
 }
@@ -104,7 +115,8 @@ async function exportOne(
   lutSlug: string,
   index: number,
   usedNames: Set<string>,
-  outcome: ExportOutcome
+  outcome: ExportOutcome,
+  pool: LutWorkerPool
 ): Promise<void> {
   const opts = req.options
   const targetName = buildFileName(photo, req.options.nameTemplate, lutSlug, index)
@@ -115,20 +127,34 @@ async function exportOne(
     return
   }
 
-  const srcMeta = await sharp(photo.path).metadata()
-  const srcExif = opts.keepExif ? await readSharpExif(photo.path) : null
+  // 同一个 sharp 实例先读元数据再解码：旧实现为了 metadata / EXIF / 像素
+  // 把文件打开了三次。
+  const image = sharp(photo.path)
+  const srcMeta = await image.metadata()
+  let srcExif: SharpExif | null = null
+  if (opts.keepExif) {
+    srcExif = srcMeta.exif
+      ? await readSharpExifBuffer(srcMeta.exif)
+      : await readSharpExif(photo.path)
+  }
 
   // sRGB + EXIF 方向校正 → RGBA8 原始像素
-  const { data, info } = await sharp(photo.path)
+  const { data, info } = await image
     .rotate()
     .toColourspace('srgb')
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true })
 
-  const graded = applyLutRgba8(new Uint8Array(data), info.width, info.height, sampler, opts.intensity)
+  const graded = await pool.grade(
+    new Uint8Array(data),
+    info.width,
+    info.height,
+    sampler,
+    opts.intensity
+  )
 
-  let pipe = sharp(graded, {
+  let pipe = sharp(Buffer.from(graded.buffer, graded.byteOffset, graded.byteLength), {
     raw: { width: info.width, height: info.height, channels: 4 }
   })
 

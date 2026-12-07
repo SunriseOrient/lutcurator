@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, normalize } from 'node:path'
 import { IPC } from '@shared/ipc'
 import { APP_AUTHOR, APP_HOMEPAGE, APP_NAME, APP_RELEASES_URL } from '@shared/app-info'
 import type {
@@ -103,6 +103,7 @@ export function registerIpc(win: BrowserWindow): void {
           if (!p) continue
           // 用户可能直接选了文件：取其所在目录
           if ((await statKind(p)) === 'file') p = dirname(p)
+          p = normalize(p)
           const existing = db.prepare('SELECT * FROM root WHERE path = ?').get(p) as
             | { id: number; path: string; kind: 'photo' | 'lut'; added_at: number; last_scan: number | null }
             | undefined

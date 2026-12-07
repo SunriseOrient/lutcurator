@@ -79,6 +79,11 @@ export const usePreviewStore = defineStore('preview', {
       return lib.photos.find((p) => p.id === state.basePhotoId)
     },
 
+    /** 网格渲染时按 O(1) 查询选中状态，避免每条都 Array.includes */
+    selectedPhotoSet(state): Set<number> {
+      return new Set(state.selectedPhotoIds)
+    },
+
     /** 经过标签与名称搜索筛选后的 LUT —— 左栏列表与 LUT 浏览网格共用同一份结果 */
     filteredLuts(state): LutMeta[] {
       const lib = useLibraryStore()

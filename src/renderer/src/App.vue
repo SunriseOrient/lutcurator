@@ -32,13 +32,53 @@ let offIndex: (() => void) | null = null
 const hasData = computed(() => library.roots.length > 0)
 
 onMounted(async () => {
-  await settings.load()
-  await library.init()
+  task.bind()
+  // 设置读取与库数据加载互不依赖，并行启动
+  await Promise.all([settings.load(), library.init()])
   await library.buildPhotoTree()
   await preview.init()
-  task.bind()
 
-  offIndex = window.lutelier.events.onIndexUpdated(async () => {
+  offIndex = window.lutelier.events.onIndexUpdated(() => scheduleIndexRefresh())
+
+  booting.value = false
+  if (!hasData.value) showWelcome.value = true
+  else void runScan()
+
+  window.addEventListener('keydown', onGlobalKey)
+
+  // 供自动化验证调用：window.__lutelierParity(photoId, lutId, intensity)
+  ;(window as unknown as Record<string, unknown>)['__lutelierParity'] = runParityCheck
+})
+
+onUnmounted(() => {
+  offIndex?.()
+  if (indexTimer) clearTimeout(indexTimer)
+  window.removeEventListener('keydown', onGlobalKey)
+})
+
+/* ------------------------------------------------------------------ */
+/* 索引更新：多个根目录会连续发事件，合并成一次全量刷新                  */
+/* ------------------------------------------------------------------ */
+
+let indexTimer: ReturnType<typeof setTimeout> | null = null
+let indexRefreshing = false
+let indexQueued = false
+
+function scheduleIndexRefresh(): void {
+  if (indexTimer) clearTimeout(indexTimer)
+  indexTimer = setTimeout(() => {
+    indexTimer = null
+    void refreshAfterIndex()
+  }, 300)
+}
+
+async function refreshAfterIndex(): Promise<void> {
+  if (indexRefreshing) {
+    indexQueued = true
+    return
+  }
+  indexRefreshing = true
+  try {
     await library.reloadLuts()
     await library.refreshPhotos()
 
@@ -58,22 +98,14 @@ onMounted(async () => {
       const first = library.luts.find((l) => l.status === 'valid')
       if (first) void preview.setEffectiveLut(first.id)
     }
-  })
-
-  booting.value = false
-  if (!hasData.value) showWelcome.value = true
-  else void runScan()
-
-  window.addEventListener('keydown', onGlobalKey)
-
-  // 供自动化验证调用：window.__lutelierParity(photoId, lutId, intensity)
-  ;(window as unknown as Record<string, unknown>)['__lutelierParity'] = runParityCheck
-})
-
-onUnmounted(() => {
-  offIndex?.()
-  window.removeEventListener('keydown', onGlobalKey)
-})
+  } finally {
+    indexRefreshing = false
+    if (indexQueued) {
+      indexQueued = false
+      scheduleIndexRefresh()
+    }
+  }
+}
 
 async function runScan(): Promise<void> {
   if (library.roots.length === 0) return
