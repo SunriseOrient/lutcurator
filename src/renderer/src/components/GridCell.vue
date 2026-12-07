@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { ensurePhoto, ensureLut, paintToCanvas } from '../gl/engine'
-import { useSettingsStore } from '../stores/settings'
+import { ensurePhoto, ensureLut, gridRenderSize, paintToCanvas, schedulePaint } from '../gl/engine'
 import StarRating from './StarRating.vue'
 
 const props = defineProps<{
@@ -23,11 +22,12 @@ const props = defineProps<{
   rating: number
   /** 无效/缺失的 LUT：显示星级但禁止点击 */
   ratingDisabled?: boolean
+  /** 网格纹理解码尺寸（由当前布局的最大单元尺寸推导） */
+  textureSize: number
 }>()
 
 const emit = defineEmits<{ open: [event: MouseEvent]; rate: [value: number] }>()
 
-const settings = useSettingsStore()
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const loading = ref(true)
 const failed = ref(false)
@@ -54,7 +54,7 @@ async function render(): Promise<void> {
   // 期间纹理可能被后续上传挤出 LRU 缓存，导致该单元永远画不出来
   const lutPromise = props.lutId != null ? ensureLut(props.lutId) : Promise.resolve(true)
   const [photoOk, lutOk] = await Promise.all([
-    ensurePhoto(props.photoId, settings.gridTextureSize),
+    ensurePhoto(props.photoId, props.textureSize),
     lutPromise
   ])
   if (disposed || token !== renderToken) return
@@ -64,15 +64,28 @@ async function render(): Promise<void> {
     return
   }
 
-  const ok = paintToCanvas(canvas, {
-    photoId: props.photoId,
-    photoSize: settings.gridTextureSize,
-    lutId: props.lutId,
-    intensity: props.intensity,
-    width: w,
-    height: h
-  })
-  if (ok) loading.value = false
+  // 绘制入队：每帧最多画几个，避免滚动时集中绘制导致掉帧
+  const photoId = props.photoId
+  const lutId = props.lutId
+  const intensity = props.intensity
+  const size = gridRenderSize(w, h)
+  const sizeKey = `${size.width}x${size.height}`
+  schedulePaint(
+    sizeKey,
+    () => {
+      if (disposed || token !== renderToken) return
+      const ok = paintToCanvas(canvas, {
+        photoId,
+        photoSize: props.textureSize,
+        lutId,
+        intensity,
+        width: w,
+        height: h
+      })
+      if (ok) loading.value = false
+    },
+    () => !disposed && token === renderToken
+  )
 }
 
 onMounted(() => {
@@ -85,7 +98,7 @@ onUnmounted(() => {
 })
 
 watch(
-  () => [props.photoId, props.lutId, props.width, props.thumbHeight, settings.gridTextureSize],
+  () => [props.photoId, props.lutId, props.width, props.thumbHeight, props.textureSize],
   () => {
     loading.value = true
     void render()

@@ -1,6 +1,9 @@
 import sharp from 'sharp'
 import exifr from 'exifr'
-import { normalize } from 'node:path'
+import { createHash } from 'node:crypto'
+import { promises as fsp } from 'node:fs'
+import { join, normalize } from 'node:path'
+import { app } from 'electron'
 import type { PhotoExif, PhotoMeta, PhotoSort } from '@shared/types'
 import { getDb } from '../db'
 
@@ -64,18 +67,201 @@ function cacheSet(pool: CachePool, key: string, value: PreviewBuffer): void {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* 磁盘缩略图缓存                                                       */
+/*                                                                     */
+/* 照片常放在 NAS 上，每次滚动 / 重启都从网络盘解码原图代价很高。          */
+/* 首次解码后把无损 WebP 存到本地 userData，之后直接读本地文件；           */
+/* 网格预览把编码图直接经 IPC 交给渲染进程，省掉 1–4MB 原始像素的复制。     */
+/* ------------------------------------------------------------------ */
+
+const DISK_CACHE_LIMIT = 1024
+const DISK_CACHE_DIR = 'preview-cache'
+const DISK_CACHE_VERSION = 'v1'
+/** 缓存目录总量上限（超出后按 mtime 淘汰） */
+const DISK_CACHE_CAP_BYTES = 1.5 * 1024 * 1024 * 1024
+const CLEANUP_EVERY_WRITES = 500
+
+let diskDirReady = false
+let cleanupRunning = false
+let writesSinceCleanup = 0
+const fileJobs = new Map<string, Promise<string>>()
+
+/** 缓存生成（解码 + 无损 WebP 编码）限制并发，避免滚动时把 CPU 打满 */
+const MAX_GENERATIONS = 3
+let generating = 0
+const genWaiters: Array<() => void> = []
+
+async function withGenerationSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (generating >= MAX_GENERATIONS) {
+    await new Promise<void>((resolve) => genWaiters.push(resolve))
+  }
+  generating++
+  try {
+    return await fn()
+  } finally {
+    generating--
+    genWaiters.shift()?.()
+  }
+}
+
+function previewCacheDir(): string {
+  return join(app.getPath('userData'), DISK_CACHE_DIR)
+}
+
+async function ensureDiskDir(): Promise<string> {
+  const dir = previewCacheDir()
+  if (!diskDirReady) {
+    await fsp.mkdir(dir, { recursive: true })
+    diskDirReady = true
+    // 启动时先清理一次历史缓存
+    void cleanupDiskCache(dir)
+  }
+  return dir
+}
+
+export interface PreviewVersion {
+  mtime: number
+  size: number
+}
+
+/** 调用方通常能直接从数据库拿到 mtime/size，省掉一次网络盘 stat */
+async function resolveVersion(
+  absPath: string,
+  version?: PreviewVersion
+): Promise<PreviewVersion> {
+  if (version) return version
+  const st = await fsp.stat(absPath)
+  return { mtime: Math.round(st.mtimeMs), size: st.size }
+}
+
+function cacheFileName(absPath: string, maxSize: number, v: PreviewVersion): string {
+  const h = createHash('sha1')
+    .update(`${DISK_CACHE_VERSION}|${absPath}|${v.mtime}|${v.size}|${maxSize}`)
+    .digest('hex')
+    .slice(0, 32)
+  return `${h}.webp`
+}
+
+/** 确保本地无损 WebP 预览存在，返回其路径；并发请求合并 */
+async function ensurePreviewFile(
+  absPath: string,
+  maxSize: number,
+  version?: PreviewVersion
+): Promise<string> {
+  const v = await resolveVersion(absPath, version)
+  const dir = await ensureDiskDir()
+  const file = join(dir, cacheFileName(absPath, maxSize, v))
+
+  const pending = fileJobs.get(file)
+  if (pending) return pending
+
+  const job = (async (): Promise<string> => {
+    try {
+      await fsp.access(file)
+      return file
+    } catch {
+      // 未命中，生成
+    }
+    return withGenerationSlot(async () => {
+      const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+      try {
+        const { data, info } = await sharp(absPath)
+          .rotate() // 按 EXIF 方向摆正
+          .toColourspace('srgb')
+          .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true })
+
+        await sharp(data, {
+          raw: { width: info.width, height: info.height, channels: 4 }
+        })
+          .webp({ lossless: true, effort: 2 })
+          .toFile(tmp)
+        await fsp.rename(tmp, file)
+
+        writesSinceCleanup++
+        if (writesSinceCleanup >= CLEANUP_EVERY_WRITES) {
+          writesSinceCleanup = 0
+          void cleanupDiskCache(dir)
+        }
+        return file
+      } catch (e) {
+        await fsp.rm(tmp, { force: true }).catch(() => {})
+        throw e
+      }
+    })
+  })()
+
+  fileJobs.set(file, job)
+  try {
+    return await job
+  } finally {
+    fileJobs.delete(file)
+  }
+}
+
+async function cleanupDiskCache(dir: string): Promise<void> {
+  if (cleanupRunning) return
+  cleanupRunning = true
+  try {
+    const names = await fsp.readdir(dir)
+    const entries: Array<{ path: string; mtime: number; size: number }> = []
+    let total = 0
+    for (const name of names) {
+      if (!name.endsWith('.webp')) continue
+      const path = join(dir, name)
+      try {
+        const st = await fsp.stat(path)
+        entries.push({ path, mtime: st.mtimeMs, size: st.size })
+        total += st.size
+      } catch {
+        // 被并发删除
+      }
+    }
+    if (total <= DISK_CACHE_CAP_BYTES) return
+    entries.sort((a, b) => a.mtime - b.mtime)
+    for (const e of entries) {
+      if (total <= DISK_CACHE_CAP_BYTES) break
+      await fsp.rm(e.path, { force: true }).catch(() => {})
+      total -= e.size
+    }
+  } catch {
+    // 清理失败不影响预览
+  } finally {
+    cleanupRunning = false
+  }
+}
+
 /**
  * 解码为 sRGB 的 RGBA8 原始像素。
  * 必须走 toColourspace('srgb')：带 AdobeRGB/ProPhoto ICC 的 JPEG 若当 sRGB 处理会整体偏色。
+ * 网格尺寸（≤1024）优先走本地无损 WebP 缓存，避免反复访问网络盘。
  */
-export async function decodePreview(absPath: string, maxSize: number): Promise<PreviewBuffer> {
+export async function decodePreview(
+  absPath: string,
+  maxSize: number,
+  version?: PreviewVersion
+): Promise<PreviewBuffer> {
   const pool = poolFor(maxSize)
   const key = `${absPath}@${maxSize}`
   const hit = cacheGet(pool, key)
   if (hit) return hit
 
+  if (maxSize <= DISK_CACHE_LIMIT) {
+    const file = await ensurePreviewFile(absPath, maxSize, version)
+    const { data, info } = await sharp(file)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const out: PreviewBuffer = { width: info.width, height: info.height, data }
+    cacheSet(pool, key, out)
+    return out
+  }
+
   const { data, info } = await sharp(absPath)
-    .rotate() // 按 EXIF 方向摆正
+    .rotate()
     .toColourspace('srgb')
     .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
     .ensureAlpha()
@@ -85,6 +271,16 @@ export async function decodePreview(absPath: string, maxSize: number): Promise<P
   const out: PreviewBuffer = { width: info.width, height: info.height, data }
   cacheSet(pool, key, out)
   return out
+}
+
+/** 网格预览：返回本地无损 WebP 的编码字节（渲染进程用 ImageBitmap 直接上传） */
+export async function readPreviewWebp(
+  absPath: string,
+  maxSize: number,
+  version?: PreviewVersion
+): Promise<Buffer> {
+  const file = await ensurePreviewFile(absPath, maxSize, version)
+  return fsp.readFile(file)
 }
 
 export async function readImageSize(

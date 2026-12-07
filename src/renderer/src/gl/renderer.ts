@@ -24,8 +24,6 @@ export interface RenderOptions {
   split?: number
 }
 
-/** 网格绘制使用的固定离屏画布边长（覆盖 2x DPR 下的最大缩略图） */
-const GRID_CANVAS_SIZE = 1024
 const GRID_BUDGET = 96 * 1024 * 1024
 const MODAL_BUDGET = 192 * 1024 * 1024
 const LUT_BUDGET = 96 * 1024 * 1024
@@ -155,8 +153,8 @@ export class LutRenderer {
     }
   }
 
-  get canvasHeight(): number {
-    return this.canvas.height
+  get canvasSizeKey(): string {
+    return `${this.canvas.width}x${this.canvas.height}`
   }
 
   /** 上传照片纹理（RGBA8） */
@@ -190,6 +188,33 @@ export class LutRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
 
+    cache.set(key, { tex, width, height }, width * height * 4)
+  }
+
+  /**
+   * 从 ImageBitmap 上传照片纹理（网格缩略图的编码 WebP 路径）。
+   * bitmap 通过 imageOrientation:'flipY' 创建，因此这里不再做 UNPACK 翻转。
+   */
+  uploadPhotoBitmap(
+    key: string,
+    width: number,
+    height: number,
+    bitmap: ImageBitmap,
+    bucket: PhotoBucket = 'grid'
+  ): void {
+    const gl = this.gl
+    const cache = this.photoCaches[bucket]
+    const existing = cache.get(key)
+    const tex = existing?.tex ?? gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     cache.set(key, { tex, width, height }, width * height * 4)
   }
 
@@ -244,24 +269,19 @@ export class LutRenderer {
    * @returns 实际渲染区域的宽高。画布原点在左下角，读取时需要
    *          y = canvasHeight - vh。
    */
-  renderFixed(
+  /**
+   * 网格缩略图：按单元格的实际设备像素尺寸渲染。
+   * 位图大小随格子尺寸而定，小格子不再承担固定 1024²（4MB）的传输与分配。
+   */
+  renderGrid(
     photoKey: string,
     lutId: number | null,
     opts: RenderOptions,
-    targetAspect: number
-  ): { vw: number; vh: number } {
-    this.ensureCanvasSize(GRID_CANVAS_SIZE, GRID_CANVAS_SIZE)
-    let vw: number
-    let vh: number
-    if (targetAspect >= 1) {
-      vw = GRID_CANVAS_SIZE
-      vh = Math.max(1, Math.round(GRID_CANVAS_SIZE / targetAspect))
-    } else {
-      vh = GRID_CANVAS_SIZE
-      vw = Math.max(1, Math.round(GRID_CANVAS_SIZE * targetAspect))
-    }
-    this.renderInternal(photoKey, lutId, opts, vw, vh, 'grid')
-    return { vw, vh }
+    width: number,
+    height: number
+  ): void {
+    this.ensureCanvasSize(width, height)
+    this.renderInternal(photoKey, lutId, opts, width, height, 'grid')
   }
 
   /** 按目标尺寸 1:1 绘制：对比弹窗，或需要精确比对时 */

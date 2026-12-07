@@ -4,7 +4,7 @@ import { useLibraryStore } from '../stores/library'
 import { usePreviewStore } from '../stores/preview'
 import { useSettingsStore } from '../stores/settings'
 import { useTaskStore } from '../stores/task'
-import { warmView } from '../gl/engine'
+import { clearWantedGrid, photoKey, setWantedGrid, warmView } from '../gl/engine'
 import GridCell from './GridCell.vue'
 
 const library = useLibraryStore()
@@ -150,13 +150,19 @@ const useMasonry = computed(() => preview.mode === 'photo')
 /* ------------------------------------------------------------------ */
 
 const scrollRef = ref<HTMLDivElement | null>(null)
-const viewportW = ref(0)
 /** 布局用的宽度：窗口拖动时防抖，避免每一帧都重新计算上万个单元的位置 */
 const layoutW = ref(0)
-const viewportH = ref(0)
-const scrollTop = ref(0)
+/**
+ * 当前渲染的索引区间（左闭右开）。
+ * 滚动时只在跨过条目边界、区间真正变化时才更新，范围内滚动不触发任何 Vue 渲染。
+ */
+const rangeStart = ref(0)
+const rangeEnd = ref(0)
+/** 滚动期间暂停骨架 shimmer，避免几十个渐变背景持续重绘 */
+const scrolling = ref(false)
 let widthTimer: ReturnType<typeof setTimeout> | null = null
 let measureFrame = 0
+let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null
 
 function scheduleMeasure(): void {
   if (measureFrame) return
@@ -164,24 +170,61 @@ function scheduleMeasure(): void {
     measureFrame = 0
     const el = scrollRef.value
     if (!el) return
-    viewportW.value = el.clientWidth
-    viewportH.value = el.clientHeight
-    scrollTop.value = el.scrollTop
+    const width = el.clientWidth
     if (layoutW.value === 0) {
-      layoutW.value = viewportW.value
-      return
-    }
-    if (layoutW.value !== viewportW.value) {
+      layoutW.value = width
+    } else if (layoutW.value !== width) {
       if (widthTimer) clearTimeout(widthTimer)
       widthTimer = setTimeout(() => {
         widthTimer = null
-        layoutW.value = viewportW.value
+        layoutW.value = width
       }, 80)
     }
+    updateRange()
   })
 }
 
+function computeRange(
+  scrollTop: number,
+  viewportHeight: number,
+  L: Layout,
+  n: number
+): [number, number] {
+  if (n === 0) return [0, 0]
+  const topBound = scrollTop - OVERSCAN
+  const bottomBound = scrollTop + viewportHeight + OVERSCAN
+
+  let lo = 0
+  let hi = n
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (L.top[mid] < topBound) lo = mid + 1
+    else hi = mid
+  }
+  // 上一行可能很高、跨越了视口顶部，向前回退到不再相交为止
+  let start = lo
+  while (start > 0 && L.top[start - 1] + L.height[start - 1] + CAPTION_H >= topBound) start--
+
+  let end = start
+  while (end < n && L.top[end] <= bottomBound) end++
+  return [start, end]
+}
+
+function updateRange(): void {
+  const el = scrollRef.value
+  if (!el) return
+  const [start, end] = computeRange(el.scrollTop, el.clientHeight, layout.value, items.value.length)
+  if (start !== rangeStart.value) rangeStart.value = start
+  if (end !== rangeEnd.value) rangeEnd.value = end
+}
+
 function onScroll(): void {
+  scrolling.value = true
+  if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
+  scrollIdleTimer = setTimeout(() => {
+    scrollIdleTimer = null
+    scrolling.value = false
+  }, 140)
   scheduleMeasure()
 }
 
@@ -281,6 +324,23 @@ const layout = computed<Layout>(() => {
   return { left, top, width, height, totalHeight: Math.max(0, rows * stepY - GAP) }
 })
 
+/**
+ * 网格纹理尺寸：按当前布局中最大单元推导，并受预览质量上限约束。
+ * 布局不变时保持稳定（不随滚动变化），避免滚动过程中反复重传纹理。
+ */
+const viewTextureSize = computed(() => {
+  const L = layout.value
+  let maxDim = 0
+  for (let i = 0; i < L.width.length; i++) {
+    if (L.width[i] > maxDim) maxDim = L.width[i]
+    if (L.height[i] > maxDim) maxDim = L.height[i]
+  }
+  if (maxDim <= 0) maxDim = cellWidth.value
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const needed = Math.ceil((maxDim * dpr) / 64) * 64
+  return Math.max(256, Math.min(settings.gridTextureSize, needed))
+})
+
 interface Cell {
   item: Item
   left: number
@@ -291,31 +351,15 @@ interface Cell {
 
 /**
  * 只把视口附近（上下各一屏）的单元交给 Vue。
- * 二分定位第一个进入视野的项，滚动代价是 O(log n + 可见项)，不再随总量线性增长。
+ * 区间由 scroll 事件在 rAF 中推进，只有 start/end 真的变化时才触发重渲染。
  */
 const visible = computed<Cell[]>(() => {
   const L = layout.value
   const list = items.value
-  const n = list.length
-  if (n === 0) return []
-
-  const topBound = scrollTop.value - OVERSCAN
-  const bottomBound = scrollTop.value + viewportH.value + OVERSCAN
-
-  let lo = 0
-  let hi = n
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1
-    if (L.top[mid] < topBound) lo = mid + 1
-    else hi = mid
-  }
-  // 上一行可能很高、跨越了视口顶部，向前回退到不再相交为止
-  let start = lo
-  while (start > 0 && L.top[start - 1] + L.height[start - 1] + CAPTION_H >= topBound) start--
-
+  const start = Math.min(rangeStart.value, list.length)
+  const end = Math.min(rangeEnd.value, list.length)
   const out: Cell[] = []
-  for (let i = start; i < n; i++) {
-    if (L.top[i] > bottomBound) break
+  for (let i = start; i < end; i++) {
     out.push({
       item: list[i],
       left: L.left[i],
@@ -327,15 +371,39 @@ const visible = computed<Cell[]>(() => {
   return out
 })
 
+// 数据或布局变化后重新计算可见区间；滚动本身不经过这里
+watch([layout, items], () => updateRange())
+
+/**
+ * 当前可见单元所需的照片纹理键。同步更新（flush: sync），
+ * 保证子单元格开始加载前 engine 已经知道哪些照片仍然需要。
+ */
+function updateWanted(): void {
+  const keys: string[] = []
+  const size = viewTextureSize.value
+  if (preview.mode === 'lut') {
+    if (preview.basePhotoId != null) keys.push(photoKey(preview.basePhotoId, size))
+  } else {
+    for (const { item } of visible.value) {
+      if (item.photoId != null) keys.push(photoKey(item.photoId, size))
+    }
+  }
+  setWantedGrid(keys)
+}
+
+watch(
+  () => [visible.value, viewTextureSize.value, preview.mode, preview.basePhotoId],
+  updateWanted,
+  { immediate: true, flush: 'sync' }
+)
+
 let resizeObs: ResizeObserver | null = null
 
 onMounted(() => {
   const el = scrollRef.value
   if (!el) return
-  viewportW.value = el.clientWidth
   layoutW.value = el.clientWidth
-  viewportH.value = el.clientHeight
-  scrollTop.value = el.scrollTop
+  updateRange()
   resizeObs = new ResizeObserver(() => scheduleMeasure())
   resizeObs.observe(el)
 })
@@ -344,7 +412,9 @@ onUnmounted(() => {
   resizeObs?.disconnect()
   if (measureFrame) cancelAnimationFrame(measureFrame)
   if (widthTimer) clearTimeout(widthTimer)
+  if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
   if (warmTimer) clearTimeout(warmTimer)
+  clearWantedGrid()
 })
 
 /* ------------------------------------------------------------------ */
@@ -380,7 +450,7 @@ watch(
     preview.basePhotoId,
     preview.effectiveLutId,
     warmSignature.value,
-    settings.gridTextureSize
+    viewTextureSize.value
   ],
   () => {
     if (warmTimer) clearTimeout(warmTimer)
@@ -392,7 +462,7 @@ watch(
         task.setThumbnailProgress(0, 0, false)
         return
       }
-      void warmView(photoIds, lutIds, settings.gridTextureSize, (p) => {
+      void warmView(photoIds, lutIds, viewTextureSize.value, (p) => {
         task.setThumbnailProgress(p.done, p.total, p.active)
       })
     }, 200)
@@ -464,7 +534,12 @@ watch(
 </script>
 
 <template>
-  <div ref="scrollRef" class="grid-wrap" @scroll.passive="onScroll">
+  <div
+    ref="scrollRef"
+    class="grid-wrap"
+    :class="{ 'is-scrolling': scrolling }"
+    @scroll.passive="onScroll"
+  >
     <div v-if="items.length === 0" class="empty">
       <div class="empty-title">{{ emptyText }}</div>
     </div>
@@ -495,6 +570,7 @@ watch(
           :status="cell.item.status"
           :rating="cell.item.rating"
           :rating-disabled="cell.item.ratingDisabled"
+          :texture-size="viewTextureSize"
           @rate="onRate(cell.item, $event)"
           @open="onOpen(cell.item, $event)"
         />
@@ -517,6 +593,8 @@ watch(
   position: absolute;
   /* 瀑布流下单元宽度各不相同，标题栏需要按实际宽度排版 */
   min-width: 0;
+  /* 单格的布局/绘制问题不要波及整层 */
+  contain: layout paint;
 }
 .empty {
   height: 100%;

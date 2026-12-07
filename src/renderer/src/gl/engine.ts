@@ -35,6 +35,25 @@ const photoPending = new Map<string, Promise<boolean>>()
 const lutLoaded = new Set<number>()
 const lutPending = new Map<number, Promise<boolean>>()
 
+/**
+ * 当前网格真正需要的照片纹理键。快速滚动时，滚出视野的旧请求
+ * 在解码返回后不再上传纹理，避免把可见单元的纹理挤出 LRU。
+ */
+const wantedPhotos = new Set<string>()
+let wantedActive = false
+
+export function setWantedGrid(photoKeys: Iterable<string>): void {
+  wantedPhotos.clear()
+  for (const k of photoKeys) wantedPhotos.add(k)
+  wantedActive = wantedPhotos.size > 0
+}
+
+export function clearWantedGrid(): void {
+  wantedPhotos.clear()
+  // 网格已卸载：后续迟到的请求一律不再上传
+  wantedActive = true
+}
+
 let inFlight = 0
 const MAX_INFLIGHT = 6
 const waiters: Array<() => void> = []
@@ -60,7 +79,8 @@ export function photoKey(photoId: number, size: number): string {
 export async function ensurePhoto(
   photoId: number,
   size = GRID_TEXTURE_SIZE,
-  bucket: PhotoBucket = 'grid'
+  bucket: PhotoBucket = 'grid',
+  opts?: { force?: boolean }
 ): Promise<boolean> {
   const r = getRenderer()
   if (!r) return false
@@ -71,10 +91,41 @@ export async function ensurePhoto(
   if (pending) return pending
 
   const task = withSlot(async () => {
-    const res = await window.lutelier.photo.preview(photoId, size)
+    const wantWebp = bucket === 'grid'
+    const res = await window.lutelier.photo.preview(
+      photoId,
+      size,
+      wantWebp ? 'webp' : 'raw'
+    )
     if (!res.ok) throw new Error(res.message)
-    // 渲染器可能已淘汰该纹理，但 ensure 时已确认 hasPhoto，无需重复上传
-    getRenderer()!.uploadPhoto(key, res.data.width, res.data.height, res.data.data, bucket)
+
+    // 网格已换视图：这张照片不再需要，跳过上传（自检等强制请求除外）
+    if (bucket === 'grid' && !opts?.force && wantedActive && !wantedPhotos.has(key)) {
+      return false
+    }
+
+    const renderer = getRenderer()!
+    if (res.data.format === 'webp') {
+      let bitmap: ImageBitmap | null = null
+      try {
+        const blob = new Blob([res.data.data], { type: 'image/webp' })
+        bitmap = await createImageBitmap(blob, {
+          imageOrientation: 'flipY',
+          premultiplyAlpha: 'none'
+        })
+        renderer.uploadPhotoBitmap(key, bitmap.width, bitmap.height, bitmap, bucket)
+      } catch {
+        // 编码路径失败时退回原始像素，保证功能可用
+        const raw = await window.lutelier.photo.preview(photoId, size, 'raw')
+        if (!raw.ok) throw new Error(raw.message)
+        renderer.uploadPhoto(key, raw.data.width, raw.data.height, raw.data.data, bucket)
+      } finally {
+        bitmap?.close()
+      }
+    } else {
+      // 渲染器可能已淘汰该纹理，但 ensure 时已确认 hasPhoto，无需重复上传
+      renderer.uploadPhoto(key, res.data.width, res.data.height, res.data.data, bucket)
+    }
     photoLoaded.add(key)
     return true
   })
@@ -236,7 +287,7 @@ export async function runParityCheck(
   intensity: number,
   size = 256
 ): Promise<ParityReport> {
-  const photoOk = await ensurePhoto(photoId, size)
+  const photoOk = await ensurePhoto(photoId, size, 'grid', { force: true })
   const lutOk = await ensureLut(lutId)
   if (!photoOk || !lutOk) throw new Error('资源未就绪')
 
@@ -314,11 +365,83 @@ export function paintToCanvas(target: HTMLCanvasElement, req: PaintRequest): boo
     return true
   }
 
-  // 网格：固定画布 + 左下角 viewport，源矩形按画布高度换算
-  const { vw, vh } = r.renderFixed(key, req.lutId, opts, req.width / req.height)
+  // 网格：按单元格设备像素尺寸渲染，再缩放到画布目标尺寸
+  const size = gridRenderSize(req.width, req.height)
+  r.renderGrid(key, req.lutId, opts, size.width, size.height)
   const bmp = r.transferBitmap()
   ctx.clearRect(0, 0, req.width, req.height)
-  ctx.drawImage(bmp, 0, r.canvasHeight - vh, vw, vh, 0, 0, req.width, req.height)
+  ctx.drawImage(bmp, 0, 0, size.width, size.height, 0, 0, req.width, req.height)
   bmp.close()
   return true
+}
+
+/** 网格离屏尺寸上限（2x DPR 下大图标也足够） */
+const GRID_MAX_SIDE = 1024
+
+/**
+ * 网格渲染尺寸：不超过目标设备像素，最大边封顶 1024，并按 8px 量化。
+ * 量化让尺寸接近的格子共用同一块离屏缓冲，减少 WebGL drawing buffer 重建次数。
+ */
+export function gridRenderSize(
+  width: number,
+  height: number
+): { width: number; height: number } {
+  const scale = Math.min(1, GRID_MAX_SIDE / Math.max(1, width, height))
+  const quantize = (v: number): number => Math.max(8, Math.round((v * scale) / 8) * 8)
+  return { width: quantize(width), height: quantize(height) }
+}
+
+/* ------------------------------------------------------------------ */
+/* 绘制调度：限制每帧绘制数量与耗时，避免滚动时成批绘制造成卡顿            */
+/* ------------------------------------------------------------------ */
+
+interface PaintJob {
+  sizeKey: string
+  run: () => void
+  alive: () => boolean
+}
+
+const paintQueue: PaintJob[] = []
+const PAINT_MAX_PER_FRAME = 3
+const PAINT_BUDGET_MS = 6
+let paintFrame = 0
+
+export function schedulePaint(sizeKey: string, run: () => void, alive: () => boolean): void {
+  paintQueue.push({ sizeKey, run, alive })
+  if (paintFrame) return
+  paintFrame = requestAnimationFrame(pumpPaint)
+}
+
+function pumpPaint(): void {
+  paintFrame = 0
+  const started = performance.now()
+  let count = 0
+
+  while (
+    paintQueue.length > 0 &&
+    count < PAINT_MAX_PER_FRAME &&
+    performance.now() - started < PAINT_BUDGET_MS
+  ) {
+    // 丢弃已卸载/已过期的任务
+    while (paintQueue.length > 0 && !paintQueue[0].alive()) paintQueue.shift()
+    if (paintQueue.length === 0) break
+
+    // 优先处理与当前离屏缓冲同尺寸的任务，减少 resize
+    const current = getRenderer()?.canvasSizeKey
+    let idx = 0
+    if (current) {
+      const i = paintQueue.findIndex((j) => j.alive() && j.sizeKey === current)
+      if (i >= 0) idx = i
+    }
+    const [job] = paintQueue.splice(idx, 1)
+    if (!job.alive()) continue
+    try {
+      job.run()
+    } catch (e) {
+      console.error('绘制缩略图失败', e)
+    }
+    count++
+  }
+
+  if (paintQueue.length > 0) paintFrame = requestAnimationFrame(pumpPaint)
 }

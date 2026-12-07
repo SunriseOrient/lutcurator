@@ -35,6 +35,7 @@ import {
 import {
   listPhotos,
   decodePreview,
+  readPreviewWebp,
   readImageSize,
   setPhotoRating
 } from '../services/photoService'
@@ -299,23 +300,45 @@ export function registerIpc(win: BrowserWindow): void {
     }
   })
 
-  ipcMain.handle(IPC.photoPreview, async (_e, payload: { photoId: number; maxSize: number }) => {
-    try {
-      const row = getDb()
-        .prepare('SELECT path FROM photo WHERE id = ?')
-        .get(payload.photoId) as { path: string } | undefined
-      if (!row) return err('E_PHOTO_DECODE', '照片不存在')
-      const preview = await decodePreview(row.path, payload.maxSize)
-      // 复制为独立 ArrayBuffer 以安全跨进程传输
-      const buf = preview.data.buffer.slice(
-        preview.data.byteOffset,
-        preview.data.byteOffset + preview.data.byteLength
-      )
-      return ok({ width: preview.width, height: preview.height, data: buf })
-    } catch (e) {
-      return err('E_PHOTO_DECODE', e instanceof Error ? e.message : String(e))
+  ipcMain.handle(
+    IPC.photoPreview,
+    async (
+      _e,
+      payload: { photoId: number; maxSize: number; format?: 'webp' | 'raw' }
+    ) => {
+      try {
+        const row = getDb()
+          .prepare('SELECT path, mtime, size FROM photo WHERE id = ?')
+          .get(payload.photoId) as
+          | { path: string; mtime: number; size: number }
+          | undefined
+        if (!row) return err('E_PHOTO_DECODE', '照片不存在')
+        const version = { mtime: row.mtime, size: row.size }
+
+        // 网格缩略图直接回编码后的无损 WebP：主进程不再解码，IPC 只传几十 KB~2MB
+        if (payload.format === 'webp' && payload.maxSize <= 1024) {
+          const buf = await readPreviewWebp(row.path, payload.maxSize, version)
+          const data = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+          return ok({ width: 0, height: 0, format: 'webp' as const, data })
+        }
+
+        const preview = await decodePreview(row.path, payload.maxSize, version)
+        // 复制为独立 ArrayBuffer 以安全跨进程传输
+        const buf = preview.data.buffer.slice(
+          preview.data.byteOffset,
+          preview.data.byteOffset + preview.data.byteLength
+        )
+        return ok({
+          width: preview.width,
+          height: preview.height,
+          format: 'raw' as const,
+          data: buf
+        })
+      } catch (e) {
+        return err('E_PHOTO_DECODE', e instanceof Error ? e.message : String(e))
+      }
     }
-  })
+  )
 
   /* ---------------- 标签 ---------------- */
 
@@ -517,11 +540,16 @@ export function registerIpc(win: BrowserWindow): void {
     ) => {
       try {
         const row = getDb()
-          .prepare('SELECT path FROM photo WHERE id = ?')
-          .get(payload.photoId) as { path: string } | undefined
+          .prepare('SELECT path, mtime, size FROM photo WHERE id = ?')
+          .get(payload.photoId) as
+          | { path: string; mtime: number; size: number }
+          | undefined
         if (!row) return err('E_PHOTO_DECODE', '照片不存在')
 
-        const preview = await decodePreview(row.path, payload.maxSize)
+        const preview = await decodePreview(row.path, payload.maxSize, {
+          mtime: row.mtime,
+          size: row.size
+        })
         const lutData = await getLutData(payload.lutId)
         const sampler = toSampler(lutData)
         const out = applyLutRgba8(

@@ -163,6 +163,11 @@ input {
   background-size: 200% 100%;
   animation: shimmer 1.2s infinite linear;
 }
+/* 滚动时暂停骨架动画：几十个渐变背景的持续重绘是滚动掉帧的主要来源之一 */
+.grid-wrap.is-scrolling .skeleton {
+  animation: none;
+}
+
 @keyframes shimmer {
   from {
     background-position: 200% 0;

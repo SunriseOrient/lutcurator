@@ -60,8 +60,13 @@ const api = {
       sort?: PhotoSort
       lite?: boolean
     }): Promise<IpcResult<PhotoMeta[]>> => ipcRenderer.invoke(IPC.photoList, opts),
-    preview: (photoId: number, maxSize: number): Promise<IpcResult<{ width: number; height: number; data: ArrayBuffer }>> =>
-      ipcRenderer.invoke(IPC.photoPreview, { photoId, maxSize }),
+    preview: (
+      photoId: number,
+      maxSize: number,
+      format: 'webp' | 'raw' = 'raw'
+    ): Promise<
+      IpcResult<{ width: number; height: number; format: 'webp' | 'raw'; data: ArrayBuffer }>
+    > => ipcRenderer.invoke(IPC.photoPreview, { photoId, maxSize, format }),
     setRating: (photoIds: number[], rating: number): Promise<IpcResult<boolean>> =>
       ipcRenderer.invoke(IPC.photoSetRating, { photoIds, rating })
   },
