@@ -208,13 +208,18 @@ const layout = computed<Layout>(() => {
         aspectSum = 0
       }
     }
+    // 最后一行通常装不满：不再拉满宽度，否则照片会被放大得明显偏高
+    // （例如只剩 1~3 张时，行高可能变成其它行的 1.5 倍以上）
+    const lastRowPartial = row.length > 0
     if (row.length > 0) rows.push(row)
 
     let y = 0
-    for (const r of rows) {
+    for (let ri = 0; ri < rows.length; ri++) {
+      const r = rows[ri]
+      const partial = lastRowPartial && ri === rows.length - 1
       const gapTotal = MASONRY_GAP * (r.length - 1)
       const sum = r.reduce((s, i) => s + i.aspect, 0)
-      const thumbH = (avail - gapTotal) / sum
+      const thumbH = partial ? targetH : (avail - gapTotal) / sum
       let x = 0
       for (const item of r) {
         const w = item.aspect * thumbH
