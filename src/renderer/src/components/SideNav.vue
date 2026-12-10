@@ -12,26 +12,45 @@ const settings = useSettingsStore()
 /* ---- 照片目录 / LUT 两个分区的纵向拖拽 ---- */
 let paneDragging = false
 
+/** 分隔条自身高度（CSS 里是 5px） */
+const RESIZER_H = 5
+
 function startPaneDrag(e: PointerEvent): void {
   paneDragging = true
-  ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  try {
+    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  } catch {
+    // 合成的 pointer 事件没有可捕获的指针，退化为普通拖动即可
+  }
+  // 拖动期间禁用文本选中，手一滑不会把侧栏文字刷成蓝底
+  document.body.style.userSelect = 'none'
   window.addEventListener('pointermove', onPaneDrag)
   window.addEventListener('pointerup', endPaneDrag, { once: true })
 }
 
+/**
+ * 拖动分隔条调整「照片目录 / LUT」两分区的高度比例。
+ *
+ * 关键是 freeSpace 必须**实测**：两个分区都是 flex-basis:0，
+ * 实际可分空间 = 侧栏高 − 标签区高 − 分隔条高。标签区高度随标签数量变化
+ * （0~190px），写死 190 会让比例换算出现缩放误差——按下后分隔条跟不上鼠标，
+ * 越拖越偏。再减去半个分隔条高度，让分隔条始终停在指针正下方。
+ */
 function onPaneDrag(e: PointerEvent): void {
   if (!paneDragging) return
   const side = document.querySelector('.side') as HTMLElement | null
   if (!side) return
   const rect = side.getBoundingClientRect()
-  // 标签区固定高度约 190px，剩余空间按比例分配
-  const usable = Math.max(100, rect.height - 190)
-  const y = e.clientY - rect.top
-  settings.data.treePaneRatio = Math.min(0.8, Math.max(0.2, y / usable))
+  const tag = side.querySelector('.tag-pane') as HTMLElement | null
+  const tagH = tag ? tag.getBoundingClientRect().height : 0
+  const freeSpace = Math.max(100, rect.height - tagH - RESIZER_H)
+  const y = e.clientY - rect.top - RESIZER_H / 2
+  settings.data.treePaneRatio = Math.min(0.8, Math.max(0.2, y / freeSpace))
 }
 
 function endPaneDrag(): void {
   paneDragging = false
+  document.body.style.userSelect = ''
   window.removeEventListener('pointermove', onPaneDrag)
   void settings.patch({ treePaneRatio: settings.data.treePaneRatio })
 }
