@@ -1,0 +1,12 @@
+[
+  {
+    "js": "(() => { const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '相片浏览'); if (b) b.click(); return 'switched' })()",
+    "wait": 7000,
+    "out": "E:/CodeRepository/GitHub/lutcurator/tmp-shot/r-photo.png"
+  },
+  {
+    "js": "(() => { const items = [...document.querySelectorAll('.masonry-item')].map(el => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } }); const rows = {}; for (const it of items) { (rows[it.top] = rows[it.top] || []).push(it) } const summary = Object.keys(rows).sort((a, b) => a - b).map(k => { const r = rows[k]; return { n: r.length, h: r[0].h, w: r.map(x => x.w).join(',') } }); return JSON.stringify(summary) })()",
+    "wait": 500,
+    "out": "E:/CodeRepository/GitHub/lutcurator/tmp-shot/r-photo2.png"
+  }
+]

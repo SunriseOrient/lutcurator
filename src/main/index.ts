@@ -69,9 +69,14 @@ function setupSmoke(): void {
   const delay = Number(process.env['LUTELIER_SMOKE_DELAY'] ?? 9000)
 
   mainWindow.webContents.once('did-finish-load', () => {
-    // 自动化截图时固定窗口尺寸，避免右侧内容/系统按钮落在屏幕外
+    // 自动化截图时固定窗口尺寸，避免右侧内容/系统按钮落在屏幕外。
+    // LUTELIER_SMOKE_BOUNDS=宽x高 可覆盖，用来复现真实窗口尺寸下的布局问题
     try {
-      mainWindow!.setBounds({ x: 0, y: 0, width: 1080, height: 700 })
+      const raw = process.env['LUTELIER_SMOKE_BOUNDS']
+      const m = raw ? /^(\d+)x(\d+)$/.exec(raw.trim()) : null
+      const width = m ? Number(m[1]) : 1080
+      const height = m ? Number(m[2]) : 700
+      mainWindow!.setBounds({ x: 0, y: 0, width, height })
       const b = mainWindow!.getBounds()
       const overlay =
         typeof (mainWindow as unknown as { getTitleBarOverlay?: () => unknown })

@@ -228,15 +228,30 @@ function clampAspect(a: number): number {
 }
 
 /**
- * 一组照片宽高比的平均值。先逐个夹到合理区间，避免全景 / 超长竖图把均值带偏。
- * 这个值只用来定「目标行高」，不影响每张卡片各自的比例。
+ * 一组比例的均值。先逐个夹到合理区间，避免全景 / 超长竖图把整体带偏。
+ * 只用来定「目标行高」，不影响每张卡片各自的比例。
  */
-function meanAspect(list: Item[]): number {
-  if (list.length === 0) return 3 / 2
+function meanOf(aspects: number[]): number {
+  if (aspects.length === 0) return 3 / 2
   let sum = 0
-  for (const item of list) sum += clampAspect(item.aspect)
-  return sum / list.length
+  for (const a of aspects) sum += clampAspect(a)
+  return sum / aspects.length
 }
+
+/**
+ * 目标行高用的参考比例，**两种浏览模式共用**（否则同一张照片在两种模式下大小不同）：
+ * 1. 当前照片目录的平均比例——LUT 与相片浏览看到的是同一批照片，值必然相同；
+ * 2. 目录里没有照片时退回底图比例；
+ * 3. 再不行按 3:2。
+ */
+const referenceAspect = computed(() => {
+  const photos = library.photos
+  if (photos.length > 0) {
+    return meanOf(photos.map((p) => photoAspect(p.width, p.height)))
+  }
+  const base = preview.basePhoto
+  return base ? clampAspect(photoAspect(base.width, base.height)) : 3 / 2
+})
 
 function emptyLayout(): Layout {
   return {
@@ -266,10 +281,11 @@ const layout = computed<Layout>(() => {
   const densityW = cellWidth.value
   const densityCols = Math.max(1, Math.floor((avail + GAP) / (densityW + GAP)))
   const densityCellW = (avail - GAP * (densityCols - 1)) / densityCols
-  // 目标行高由「整组照片的平均比例」换算。不能用第一张：第一张若是竖图，
-  // targetH 会被算得过大，一张横图就独占一行被拉到满宽，同屏出现 200px 与 780px
-  // 两种卡片；也不能用中位数，竖图占多数时同样会退化成「一张横图占一行」。
-  const aspect = clampAspect(meanAspect(list))
+  // 目标行高由**当前照片目录的平均比例**换算，两种模式共用同一个值：
+  // LUT 浏览只有底图一个比例、相片浏览是混合比例，若各算各的，同一张竖图
+  // 在两种模式下会差出一半（实测 247px vs 172px）。行高对齐后，
+  // 同一张照片的宽度 = 比例 × 行高，两边才一致。
+  const aspect = referenceAspect.value
   const targetH = Math.round(densityCellW / aspect)
 
   const rows: Item[][] = []
