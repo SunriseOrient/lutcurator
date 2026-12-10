@@ -211,10 +211,6 @@ async function addTag(): Promise<void> {
   if (tag) await toggleTag(tag.id)
 }
 
-function fmtPct(v: number): string {
-  return `${Math.round(v * 100)}%`
-}
-
 const positionText = computed(() => {
   const i = preview.viewingIndex()
   const total = preview.viewingTotal()
@@ -343,20 +339,6 @@ watch(
           <div class="field">
             <div class="k">分辨率</div>
             <div class="v mono">{{ resolutionText }}</div>
-          </div>
-          <div class="field">
-            <div class="k">强度</div>
-            <div class="row">
-              <span class="v">{{ fmtPct(preview.intensity) }}</span>
-              <input
-                class="slider"
-                type="range"
-                min="0"
-                max="100"
-                :value="Math.round(preview.intensity * 100)"
-                @input="onIntensity(Number(($event.target as HTMLInputElement).value) / 100)"
-              />
-            </div>
           </div>
           <div class="field">
             <div class="k">评分</div>

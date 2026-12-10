@@ -36,6 +36,14 @@ function endPaneDrag(): void {
   void settings.patch({ treePaneRatio: settings.data.treePaneRatio })
 }
 
+/* ---- LUT 强度：全局唯一，从 LUT 面板控制 ---- */
+const intensityOpen = ref(false)
+
+function setIntensity(raw: string): void {
+  const v = Number(raw) / 100
+  if (Number.isFinite(v)) preview.setIntensity(v)
+}
+
 const newTag = ref('')
 const addingTag = ref(false)
 /** 正在改名的新标签 id（点「+」时立即创建，输入框用于改名） */
@@ -259,6 +267,24 @@ function closeLutSearch(): void {
         <span class="head-actions">
           <button
             class="icon-btn"
+            :class="{ on: intensityOpen }"
+            title="LUT 强度（对所有 LUT 与照片统一生效）"
+            @click="intensityOpen = !intensityOpen"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path
+                d="M3.5 8h9M16.5 8h4M3.5 16h4M12 16h8.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <circle cx="14.8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <circle cx="9.2" cy="16" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8" />
+            </svg>
+          </button>
+          <button
+            class="icon-btn"
             :class="{ off: preview.bypassLut }"
             :title="
               preview.bypassLut
@@ -315,6 +341,21 @@ function closeLutSearch(): void {
             </svg>
           </button>
         </span>
+      </div>
+      <div v-if="intensityOpen" class="lut-intensity">
+        <div class="li-head">
+          <span>LUT 强度</span>
+          <span class="mono">{{ Math.round(preview.intensity * 100) }}%</span>
+        </div>
+        <input
+          class="li-slider"
+          type="range"
+          min="0"
+          max="100"
+          :value="Math.round(preview.intensity * 100)"
+          @input="setIntensity(($event.target as HTMLInputElement).value)"
+        />
+        <div class="li-hint">全局生效：同时作用于所有 LUT 与照片</div>
       </div>
       <div v-if="lutSearchOpen" class="lut-search">
         <input
@@ -472,6 +513,38 @@ function closeLutSearch(): void {
 .icon-btn.off .eye-slash {
   transform: rotate(-45deg) scaleX(1);
 }
+.lut-intensity {
+  flex: none;
+  margin: 0 10px 6px;
+  padding: 7px 9px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.li-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+.li-head .mono {
+  font-family: var(--mono, ui-monospace, monospace);
+  color: var(--text);
+}
+.li-slider {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.li-hint {
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: var(--text-dim);
+  opacity: 0.8;
+  line-height: 1.3;
+}
+
 .lut-search {
   flex: none;
   padding: 0 10px 6px;
