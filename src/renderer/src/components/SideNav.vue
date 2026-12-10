@@ -327,7 +327,11 @@ function closeLutSearch(): void {
       class="pane tree-pane"
       :class="{ collapsed: paneCollapsed.tree }"
       :style="{
-        flex: paneCollapsed.tree ? '0 0 auto' : `${settings.data.treePaneRatio} 1 0`
+        flex: paneCollapsed.tree
+          ? '0 0 auto'
+          : paneCollapsed.lut
+            ? '1 1 0'
+            : `${settings.data.treePaneRatio} 1 0`
       }"
     >
       <div class="pane-head">
@@ -362,7 +366,11 @@ function closeLutSearch(): void {
       class="pane lut-pane"
       :class="{ collapsed: paneCollapsed.lut }"
       :style="{
-        flex: paneCollapsed.lut ? '0 0 auto' : `${1 - settings.data.treePaneRatio} 1 0`
+        flex: paneCollapsed.lut
+          ? '0 0 auto'
+          : paneCollapsed.tree
+            ? '1 1 0'
+            : `${1 - settings.data.treePaneRatio} 1 0`
       }"
     >
       <div class="pane-head lut-head">
