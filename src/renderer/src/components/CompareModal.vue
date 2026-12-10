@@ -51,6 +51,14 @@ const availableTags = computed(() => {
   return library.tags.filter((t) => !ids.includes(t.id))
 })
 
+/** 底图分辨率；元数据没读到尺寸时显示占位符 */
+const resolutionText = computed(() => {
+  const p = photo.value
+  if (!p?.width || !p?.height) return '—'
+  const mp = (p.width * p.height) / 1e6
+  return `${p.width} × ${p.height}（${mp >= 10 ? mp.toFixed(1) : mp.toFixed(2)} MP）`
+})
+
 const domainRange = computed(() => {
   const l = lut.value
   if (!l) return ''
@@ -331,6 +339,10 @@ watch(
           <div class="field">
             <div class="k">照片</div>
             <div class="v">{{ photo?.name ?? '—' }}</div>
+          </div>
+          <div class="field">
+            <div class="k">分辨率</div>
+            <div class="v mono">{{ resolutionText }}</div>
           </div>
           <div class="field">
             <div class="k">强度</div>

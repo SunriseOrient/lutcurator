@@ -1,0 +1,7 @@
+[
+  {
+    "js": "(async () => { await new Promise(r => setTimeout(r, 3000)); const cell = document.querySelector('.masonry-item .cell'); if (!cell) return 'no-cell'; cell.click(); await new Promise(r => setTimeout(r, 7000)); const fields = [...document.querySelectorAll('.info .field')].map(f => (f.querySelector('.k')?.textContent || '').trim() + ' = ' + (f.querySelector('.v')?.textContent || '').trim()); return JSON.stringify(fields) })()",
+    "wait": 2000,
+    "out": "E:/CodeRepository/GitHub/lutcurator/tmp-shot/compare.png"
+  }
+]
