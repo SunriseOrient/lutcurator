@@ -43,7 +43,8 @@ function onPaneDrag(e: PointerEvent): void {
   const rect = side.getBoundingClientRect()
   const tag = side.querySelector('.tag-pane') as HTMLElement | null
   const tagH = tag ? tag.getBoundingClientRect().height : 0
-  const freeSpace = Math.max(100, rect.height - tagH - RESIZER_H)
+  // 两条分隔条：照片/LUT 之间一条，LUT/标签之间一条
+  const freeSpace = Math.max(100, rect.height - tagH - RESIZER_H * 2)
   const y = e.clientY - rect.top - RESIZER_H / 2
   settings.data.treePaneRatio = Math.min(0.8, Math.max(0.2, y / freeSpace))
 }
@@ -53,6 +54,43 @@ function endPaneDrag(): void {
   document.body.style.userSelect = ''
   window.removeEventListener('pointermove', onPaneDrag)
   void settings.patch({ treePaneRatio: settings.data.treePaneRatio })
+}
+
+/* ---- 标签区高度拖拽 ---- */
+let tagDragging = false
+/** 标签区高度范围（px）：太矮放不下标签，太高会把上面两个分区挤没 */
+const TAG_MIN_H = 80
+const TAG_MAX_H = 420
+
+function startTagDrag(e: PointerEvent): void {
+  tagDragging = true
+  try {
+    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  } catch {
+    // 合成事件没有可捕获的指针
+  }
+  document.body.style.userSelect = 'none'
+  window.addEventListener('pointermove', onTagDrag)
+  window.addEventListener('pointerup', endTagDrag, { once: true })
+}
+
+function onTagDrag(e: PointerEvent): void {
+  if (!tagDragging) return
+  const side = document.querySelector('.side') as HTMLElement | null
+  if (!side) return
+  const rect = side.getBoundingClientRect()
+  // 指针到侧栏底部的距离就是标签区高度（再减去半个分隔条，让它停在指针正下方）
+  const h = rect.bottom - e.clientY - RESIZER_H / 2
+  // 上限同时受侧栏高度约束，避免把照片/LUT 分区挤成 0
+  const max = Math.max(TAG_MIN_H, Math.min(TAG_MAX_H, rect.height * 0.6))
+  settings.data.tagPaneHeight = Math.round(Math.min(max, Math.max(TAG_MIN_H, h)))
+}
+
+function endTagDrag(): void {
+  tagDragging = false
+  document.body.style.userSelect = ''
+  window.removeEventListener('pointermove', onTagDrag)
+  void settings.patch({ tagPaneHeight: settings.data.tagPaneHeight })
 }
 
 /* ---- LUT 强度：全局唯一，从 LUT 面板控制 ---- */
@@ -425,8 +463,14 @@ function closeLutSearch(): void {
       </div>
     </section>
 
+    <div
+      class="resizer-h tag-resizer"
+      title="拖动调整标签栏高度"
+      @pointerdown="startTagDrag"
+    />
+
     <!-- 标签 -->
-    <section class="pane tag-pane">
+    <section class="pane tag-pane" :style="{ height: settings.data.tagPaneHeight + 'px' }">
       <div class="pane-head">
         <span>标签</span>
         <button class="mini" title="新建标签" @click="startAddTag">+</button>
@@ -603,9 +647,9 @@ function closeLutSearch(): void {
   top: 1.5px;
 }
 .tag-pane {
+  /* 高度由内联样式（settings.tagPaneHeight）决定 */
   flex: 0 0 auto;
-  max-height: 190px;
-  border-top: 1px solid var(--line-soft);
+  min-height: 0;
 }
 
 .pane-head {

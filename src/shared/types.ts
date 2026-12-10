@@ -151,6 +151,8 @@ export interface AppSettings {
   sidebarWidth: number
   /** 左栏内「照片目录 / LUT」两个分区的纵向分配比例（0.2–0.8） */
   treePaneRatio: number
+  /** 左栏底部标签区高度（px），可拖动调整 */
+  tagPaneHeight: number
   exportDefaults: Omit<ExportOptions, 'intensity'>
 }
 

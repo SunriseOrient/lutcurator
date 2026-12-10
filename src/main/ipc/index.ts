@@ -472,6 +472,7 @@ export function registerIpc(win: BrowserWindow): void {
     intensity: 1,
     sidebarWidth: 244,
     treePaneRatio: 0.45,
+    tagPaneHeight: 190,
     exportDefaults: {
       format: 'jpeg',
       quality: 90,
