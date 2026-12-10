@@ -28,22 +28,6 @@ const cellWidth = computed(
   () => ({ small: 186, medium: 268, large: 368 })[settings.thumbDensity]
 )
 
-/**
- * 缩略图宽高比。
- * LUT 浏览：所有单元是同一张照片，直接跟随它的真实比例。
- * 相片浏览：取第一张照片的比例作为基准比例（排序后列表的锚点）。
- */
-const cellAspect = computed(() => {
-  const pick = (w?: number, h?: number): number => (w && h ? w / h : 3 / 2)
-  if (preview.mode === 'lut') {
-    const p = preview.basePhoto
-    return pick(p?.width, p?.height)
-  }
-  const first = preview.filteredPhotos[0]
-  return pick(first?.width, first?.height)
-})
-
-
 interface Item {
   key: string
   index: number
@@ -140,10 +124,12 @@ function onRate(item: Item, value: number): void {
 }
 
 /**
- * 相片浏览固定采用 Justified（群晖 Photos 风格）布局，不提供切换。
- * LUT 浏览模式所有单元是同一张照片，保持等宽网格。
+ * 两种浏览模式共用同一套 Justified（群晖 Photos 风格）布局，不提供切换。
+ * LUT 浏览模式下所有单元是同一张照片、比例相同，算出来天然是等宽网格；
+ * 因为走的是同一段代码，同一密度档位下两种模式的卡片尺寸必然一致。
  */
-const useMasonry = computed(() => preview.mode === 'photo')
+const REFERENCE_MAX_ASPECT = 2
+const REFERENCE_MIN_ASPECT = 0.5
 
 /* ------------------------------------------------------------------ */
 /* 布局（数组 + 视口裁剪）                                              */
@@ -236,6 +222,22 @@ interface Layout {
   totalHeight: number
 }
 
+function clampAspect(a: number): number {
+  if (!Number.isFinite(a) || a <= 0) return 3 / 2
+  return Math.min(REFERENCE_MAX_ASPECT, Math.max(REFERENCE_MIN_ASPECT, a))
+}
+
+/**
+ * 一组照片宽高比的平均值。先逐个夹到合理区间，避免全景 / 超长竖图把均值带偏。
+ * 这个值只用来定「目标行高」，不影响每张卡片各自的比例。
+ */
+function meanAspect(list: Item[]): number {
+  if (list.length === 0) return 3 / 2
+  let sum = 0
+  for (const item of list) sum += clampAspect(item.aspect)
+  return sum / list.length
+}
+
 function emptyLayout(): Layout {
   return {
     left: new Float64Array(0),
@@ -257,71 +259,57 @@ const layout = computed<Layout>(() => {
   const width = new Float64Array(n)
   const height = new Float64Array(n)
 
-  if (useMasonry.value) {
-    // Justified：依次装行，行内按比例缩放后正好填满容器宽度。
-    // 目标行高由密度的「实际列宽」换算，保证与 LUT 模式的单元宽度一致：
-    // 同一张竖图在两种模式下宽度相同（高度 = 宽度 ÷ 照片比例）。
-    const densityW = cellWidth.value
-    const densityCols = Math.max(1, Math.floor((avail + GAP) / (densityW + GAP)))
-    const densityCellW = (avail - GAP * (densityCols - 1)) / densityCols
-    const aspect = Math.min(2, Math.max(0.5, cellAspect.value || 1.5))
-    const targetH = Math.round(densityCellW / aspect)
+  // Justified：依次装行，行内按各自比例缩放后正好填满容器宽度。
+  //
+  // 两种浏览模式都走这里：LUT 浏览模式下所有单元比例相同，装行结果天然是等宽网格，
+  // 于是同一密度档位下两种模式的卡片尺寸一致。
+  const densityW = cellWidth.value
+  const densityCols = Math.max(1, Math.floor((avail + GAP) / (densityW + GAP)))
+  const densityCellW = (avail - GAP * (densityCols - 1)) / densityCols
+  // 目标行高由「整组照片的平均比例」换算。不能用第一张：第一张若是竖图，
+  // targetH 会被算得过大，一张横图就独占一行被拉到满宽，同屏出现 200px 与 780px
+  // 两种卡片；也不能用中位数，竖图占多数时同样会退化成「一张横图占一行」。
+  const aspect = clampAspect(meanAspect(list))
+  const targetH = Math.round(densityCellW / aspect)
 
-    const rows: Item[][] = []
-    let row: Item[] = []
-    let aspectSum = 0
-    for (const item of list) {
-      row.push(item)
-      aspectSum += item.aspect
-      const rowWidth = aspectSum * targetH + MASONRY_GAP * (row.length - 1)
-      if (rowWidth >= avail) {
-        rows.push(row)
-        row = []
-        aspectSum = 0
-      }
+  const rows: Item[][] = []
+  let row: Item[] = []
+  let aspectSum = 0
+  for (const item of list) {
+    row.push(item)
+    aspectSum += item.aspect
+    const rowWidth = aspectSum * targetH + MASONRY_GAP * (row.length - 1)
+    if (rowWidth >= avail) {
+      rows.push(row)
+      row = []
+      aspectSum = 0
     }
-    // 最后一行通常装不满：不再拉满宽度，否则照片会被放大得明显偏高
-    // （例如只剩 1~3 张时，行高可能变成其它行的 1.5 倍以上）
-    const lastRowPartial = row.length > 0
-    if (row.length > 0) rows.push(row)
+  }
+  // 最后一行通常装不满：不再拉满宽度，否则照片会被放大得明显偏高
+  // （例如只剩 1~3 张时，行高可能变成其它行的 1.5 倍以上）
+  const lastRowPartial = row.length > 0
+  if (row.length > 0) rows.push(row)
 
-    let y = 0
-    for (let ri = 0; ri < rows.length; ri++) {
-      const r = rows[ri]
-      const partial = lastRowPartial && ri === rows.length - 1
-      const gapTotal = MASONRY_GAP * (r.length - 1)
-      const sum = r.reduce((s, i) => s + i.aspect, 0)
-      const thumbH = partial ? targetH : (avail - gapTotal) / sum
-      let x = 0
-      for (const item of r) {
-        const w = item.aspect * thumbH
-        const i = item.index
-        left[i] = x
-        top[i] = y
-        width[i] = w
-        height[i] = thumbH
-        x += w + MASONRY_GAP
-      }
-      y += thumbH + CAPTION_H + MASONRY_GAP
+  let y = 0
+  for (let ri = 0; ri < rows.length; ri++) {
+    const r = rows[ri]
+    const partial = lastRowPartial && ri === rows.length - 1
+    const gapTotal = MASONRY_GAP * (r.length - 1)
+    const sum = r.reduce((s, i) => s + i.aspect, 0)
+    const thumbH = partial ? targetH : (avail - gapTotal) / sum
+    let x = 0
+    for (const item of r) {
+      const w = item.aspect * thumbH
+      const i = item.index
+      left[i] = x
+      top[i] = y
+      width[i] = w
+      height[i] = thumbH
+      x += w + MASONRY_GAP
     }
-    return { left, top, width, height, totalHeight: Math.max(0, y - MASONRY_GAP) }
+    y += thumbH + CAPTION_H + MASONRY_GAP
   }
-
-  // 等宽网格：与 CSS grid auto-fill 的列数计算一致
-  const cw = cellWidth.value
-  const cols = Math.max(1, Math.floor((avail + GAP) / (cw + GAP)))
-  const actualW = (avail - GAP * (cols - 1)) / cols
-  const thumbH = actualW / cellAspect.value
-  const stepY = thumbH + CAPTION_H + GAP
-  for (let i = 0; i < n; i++) {
-    const rowIdx = Math.floor(i / cols)
-    left[i] = (i % cols) * (actualW + GAP)
-    top[i] = rowIdx * stepY
-    width[i] = actualW
-    height[i] = thumbH
-  }
-  const rows = Math.ceil(n / cols)
-  return { left, top, width, height, totalHeight: Math.max(0, rows * stepY - GAP) }
+  return { left, top, width, height, totalHeight: Math.max(0, y - MASONRY_GAP) }
 })
 
 /**
