@@ -131,8 +131,9 @@ async function exportOne(
   }
 
   // 同一个 sharp 实例先读元数据再解码：旧实现为了 metadata / EXIF / 像素
-  // 把文件打开了三次。
-  const image = sharp(photo.path)
+  // 把文件打开了三次。failOn: 'none' 让尾部截断的 JPEG 也能导出，
+  // 否则这类文件会整张失败。
+  const image = sharp(photo.path, { failOn: 'none' })
   const srcMeta = await image.metadata()
   let srcExif: SharpExif | null = null
   if (opts.keepExif) {

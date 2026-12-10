@@ -166,7 +166,7 @@ async function ensurePreviewFile(
     return withGenerationSlot(async () => {
       const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
       try {
-        const { data, info } = await sharp(absPath)
+        const { data, info } = await sharp(absPath, { failOn: 'none' })
           .rotate() // 按 EXIF 方向摆正
           .toColourspace('srgb')
           .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
@@ -260,7 +260,10 @@ export async function decodePreview(
     return out
   }
 
-  const { data, info } = await sharp(absPath)
+  // failOn: 'none' —— NAS 上偶有尾部截断的 JPEG，libvips 默认会直接报
+  // 「Invalid SOS parameters」放弃解码；容错模式下能解出绝大部分画面，
+  // 对预览来说远好于显示「无法加载」
+  const { data, info } = await sharp(absPath, { failOn: 'none' })
     .rotate()
     .toColourspace('srgb')
     .resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true })
