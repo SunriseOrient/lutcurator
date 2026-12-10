@@ -20,12 +20,14 @@ const CAPTION_H = 26
 const OVERSCAN = 600
 
 /**
- * 密度档位统一按「单元宽度」定义（需求 FR-BROWSE.14）：
- * 小 186 / 标准 268 / 大 368。
- * LUT 浏览与相片浏览都必须以它为准，避免同一档位在不同模式下大小不一致。
+ * 密度档位统一按「单元宽度」定义（需求 FR-BROWSE.14）。
+ *
+ * 两种模式共用同一套 Justified 布局后，实际卡片尺寸会比这个名义值小一档
+ * （竖图占多数时尤其明显），原来「标准 268」渲染出来只有 ~184px。
+ * 这里整体上调一档：标准对准原来的「大」，大再往上留出空间。
  */
 const cellWidth = computed(
-  () => ({ small: 186, medium: 268, large: 368 })[settings.thumbDensity]
+  () => ({ small: 268, medium: 368, large: 500 })[settings.thumbDensity]
 )
 
 interface Item {
