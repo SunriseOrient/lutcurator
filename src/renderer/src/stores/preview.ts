@@ -130,6 +130,24 @@ export const usePreviewStore = defineStore('preview', {
       if (firstPhoto) this.basePhotoId = firstPhoto.id
     },
 
+    /**
+     * 目录切换后校准底图。
+     * 底图 id 可能指向上一个目录的照片——它已不在 library.photos 里，
+     * 于是布局按兜底比例排格子、实际画的却是那张旧照片（缩略图出现黑边），
+     * 对比弹窗也找不到底图而空白。落回当前目录的第一张即可。
+     */
+    syncBasePhoto(): void {
+      const lib = useLibraryStore()
+      const photos = lib.photos
+      if (photos.length === 0) {
+        this.basePhotoId = null
+        return
+      }
+      if (this.basePhotoId == null || !photos.some((p) => p.id === this.basePhotoId)) {
+        this.basePhotoId = photos[0].id
+      }
+    },
+
     /** 左栏点击：改变全局生效 LUT */
     async setEffectiveLut(lutId: number): Promise<void> {
       this.effectiveLutId = lutId

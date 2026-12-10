@@ -403,6 +403,17 @@ watch(
   { immediate: true, flush: 'sync' }
 )
 
+/**
+ * 目录切换后底图可能失效（还指向上一个目录的照片）：
+ * 布局会按兜底比例排格子、实际却渲染那张旧照片，出现黑边；对比弹窗也找不到底图。
+ * 这里在照片列表变化时把底图校准到当前目录里的有效照片。
+ */
+watch(
+  () => library.photos,
+  () => preview.syncBasePhoto(),
+  { immediate: true, flush: 'sync' }
+)
+
 let resizeObs: ResizeObserver | null = null
 
 onMounted(() => {
