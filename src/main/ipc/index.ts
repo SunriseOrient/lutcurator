@@ -41,6 +41,7 @@ import {
 } from '../services/photoService'
 import { applyLutRgba8, toSampler } from '../services/lutApply'
 import { runExport } from '../services/exportService'
+import { logPath, writeLog } from '../services/log'
 import {
   createTask,
   completeTask,
@@ -335,10 +336,29 @@ export function registerIpc(win: BrowserWindow): void {
           data: buf
         })
       } catch (e) {
-        return err('E_PHOTO_DECODE', e instanceof Error ? e.message : String(e))
+        const msg = e instanceof Error ? e.message : String(e)
+        // 缩略图失败往往是网络盘抖动或个别文件损坏，记下来便于用户回看
+        writeLog(
+          'preview',
+          'error',
+          `photo=${payload.photoId} size=${payload.maxSize} format=${payload.format ?? 'raw'} ${msg}`
+        )
+        return err('E_PHOTO_DECODE', msg)
       }
     }
   )
+
+  /* ---------------- 渲染进程日志 ---------------- */
+
+  ipcMain.handle(
+    IPC.appLog,
+    (_e, payload: { scope: string; level: 'info' | 'warn' | 'error'; message: string }) => {
+      writeLog(payload.scope || 'renderer', payload.level || 'error', payload.message)
+      return ok(true)
+    }
+  )
+
+  ipcMain.handle(IPC.appLogPath, () => ok(logPath()))
 
   /* ---------------- 标签 ---------------- */
 

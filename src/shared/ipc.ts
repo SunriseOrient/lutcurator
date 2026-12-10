@@ -37,6 +37,10 @@ export const IPC = {
   /** 仅供渲染进程做 GPU/CPU 一致性自检 */
   debugApplyLut: 'debug:applyLut',
 
+  /** 渲染进程把异常写进主进程日志文件 */
+  appLog: 'app:log',
+  appLogPath: 'app:logPath',
+
   /** 同步系统窗口按钮（最小化/最大化/关闭）的配色 */
   windowSetOverlay: 'window:setOverlay',
 

@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs'
 import { registerIpc } from './ipc'
 import { getDb, closeDb } from './db'
 import { disposeLutPool } from './services/lutPool'
+import { writeLog } from './services/log'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -157,6 +158,12 @@ function createWindow(): void {
 
 app.whenReady().then(async () => {
   getDb()
+  // 会话分隔线：排查问题时先看这一行之后的内容
+  writeLog(
+    'app',
+    'info',
+    `启动 LUTelier ${app.getVersion()}，userData=${app.getPath('userData')}`
+  )
   await seedRoots()
   createWindow()
 

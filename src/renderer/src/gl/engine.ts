@@ -1,4 +1,11 @@
+import { ref } from 'vue'
 import { LutRenderer, type PhotoBucket } from './renderer'
+
+/**
+ * 渲染器「代」编号。上下文丢失并重建后自增，网格单元把它纳入 watch 依赖，
+ * 从而自动重绘——否则界面会一直停在之前的错误态。
+ */
+export const engineEpoch = ref(0)
 
 /** 网格纹理的默认尺寸；实际值由首选项「预览图质量」决定（见 settings store） */
 export const GRID_TEXTURE_SIZE = 512
@@ -12,7 +19,39 @@ let renderer: LutRenderer | null = null
 let offscreen: OffscreenCanvas | null = null
 let initFailed = false
 
+/** 渲染进程的异常同步写进主进程日志，便于用户回看 */
+function logError(message: string): void {
+  console.error(message)
+  try {
+    void window.lutelier.app.log('engine', 'error', message)
+  } catch {
+    // preload 未就绪时忽略
+  }
+}
+
+/** 丢弃当前渲染器与所有「已加载」记录：上下文丢失后这些标记全是错的 */
+function resetRenderer(): void {
+  if (renderer) {
+    try {
+      renderer.dispose()
+    } catch {
+      // 上下文已丢失时 delete 调用可能抛错，忽略
+    }
+  }
+  renderer = null
+  photoLoaded.clear()
+  lutLoaded.clear()
+  photoPending.clear()
+  lutPending.clear()
+  engineEpoch.value++
+}
+
 function getRenderer(): LutRenderer | null {
+  // 上下文丢失：所有纹理作废，重建一只新的
+  if (renderer?.lost) {
+    logError('WebGL 上下文丢失，重建渲染器')
+    resetRenderer()
+  }
   if (renderer) return renderer
   if (initFailed) return null
   try {
@@ -20,7 +59,7 @@ function getRenderer(): LutRenderer | null {
     renderer = new LutRenderer(offscreen)
     return renderer
   } catch (e) {
-    console.error('WebGL2 初始化失败', e)
+    logError(`WebGL2 初始化失败：${e instanceof Error ? e.message : String(e)}`)
     initFailed = true
     return null
   }
@@ -133,7 +172,9 @@ export async function ensurePhoto(
   try {
     return await task
   } catch (e) {
-    console.error('加载照片失败', photoId, e)
+    logError(
+      `加载照片失败 photo=${photoId} size=${size} bucket=${bucket}：${e instanceof Error ? e.message : String(e)}`
+    )
     return false
   } finally {
     photoPending.delete(key)
@@ -160,7 +201,7 @@ export async function ensureLut(lutId: number): Promise<boolean> {
   try {
     return await task
   } catch (e) {
-    console.error('加载 LUT 失败', lutId, e)
+    logError(`加载 LUT 失败 lut=${lutId}：${e instanceof Error ? e.message : String(e)}`)
     return false
   } finally {
     lutPending.delete(lutId)
@@ -438,7 +479,7 @@ function pumpPaint(): void {
     try {
       job.run()
     } catch (e) {
-      console.error('绘制缩略图失败', e)
+      logError(`绘制缩略图失败：${e instanceof Error ? e.message : String(e)}`)
     }
     count++
   }

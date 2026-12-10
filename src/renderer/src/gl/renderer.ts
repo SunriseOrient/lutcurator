@@ -100,6 +100,8 @@ export class LutRenderer {
 
   private photoCaches: Record<PhotoBucket, ByteLru<string, PhotoTexture>>
   private lutCache: ByteLru<number, LutTexture>
+  /** WebGL 上下文已丢失：所有纹理与程序作废，需要整只渲染器重建 */
+  lost = false
 
   constructor(private canvas: Target) {
     const gl = canvas.getContext('webgl2', {
@@ -116,6 +118,13 @@ export class LutRenderer {
     if (!gl) throw new Error('WebGL2 不可用')
 
     this.gl = gl
+
+    // GPU 重置 / 显存压力会让上下文丢失。丢失后所有纹理作废、后续上传全部失败，
+    // 表现就是「突然所有缩略图都加载不出来」。这里只做标记，由 engine 负责重建。
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault()
+      this.lost = true
+    })
     this.program = buildProgram(gl, VERT_SRC, FRAG_SRC)
     this.photoCaches = {
       grid: new ByteLru<string, PhotoTexture>(GRID_BUDGET, (p) => gl.deleteTexture(p.tex)),

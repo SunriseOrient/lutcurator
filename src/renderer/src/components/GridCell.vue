@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { ensurePhoto, ensureLut, gridRenderSize, paintToCanvas, schedulePaint } from '../gl/engine'
+import {
+  engineEpoch,
+  ensurePhoto,
+  ensureLut,
+  gridRenderSize,
+  paintToCanvas,
+  schedulePaint
+} from '../gl/engine'
 import StarRating from './StarRating.vue'
 
 const props = defineProps<{
@@ -36,9 +43,18 @@ let disposed = false
 let renderToken = 0
 let intensityTimer: ReturnType<typeof setTimeout> | null = null
 
-async function render(): Promise<void> {
+/** 失败重试次数：网络盘抖动、纹理上传偶发失败都靠它兜住 */
+const MAX_RENDER_RETRIES = 2
+
+async function render(attempt = 0): Promise<void> {
   const canvas = canvasRef.value
   if (!canvas || disposed) return
+
+  // 每次重绘都要清掉错误态。LUT 浏览的单元是按 LUT id 做 key 的，
+  // 切换目录/底图时组件不会重建；如果不清，一次偶发失败会让这一格
+  // 永远停在「无法加载」，看上去就像整个网格都坏了。
+  failed.value = false
+
   if (props.photoId == null) {
     loading.value = false
     return
@@ -59,6 +75,13 @@ async function render(): Promise<void> {
   ])
   if (disposed || token !== renderToken) return
   if (!photoOk || !lutOk) {
+    if (attempt < MAX_RENDER_RETRIES && !disposed && token === renderToken) {
+      // 退避重试：常见原因是网络盘短暂不可达，或切换目录瞬间纹理键还没进 wanted 集合
+      window.setTimeout(() => {
+        if (!disposed && token === renderToken) void render(attempt + 1)
+      }, 700 * (attempt + 1))
+      return
+    }
     failed.value = true
     loading.value = false
     return
@@ -98,7 +121,15 @@ onUnmounted(() => {
 })
 
 watch(
-  () => [props.photoId, props.lutId, props.width, props.thumbHeight, props.textureSize],
+  () => [
+    props.photoId,
+    props.lutId,
+    props.width,
+    props.thumbHeight,
+    props.textureSize,
+    // 渲染器重建（上下文丢失）后需要重画这一格
+    engineEpoch.value
+  ],
   () => {
     loading.value = true
     void render()

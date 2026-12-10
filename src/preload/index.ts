@@ -104,7 +104,14 @@ const api = {
       ipcRenderer.invoke(IPC.settingsSet, { patch })
   },
   app: {
-    info: (): Promise<IpcResult<AppInfo>> => ipcRenderer.invoke(IPC.appInfo)
+    info: (): Promise<IpcResult<AppInfo>> => ipcRenderer.invoke(IPC.appInfo),
+    /** 把渲染进程的异常写进主进程日志文件 */
+    log: (
+      scope: string,
+      level: 'info' | 'warn' | 'error',
+      message: string
+    ): Promise<IpcResult<boolean>> => ipcRenderer.invoke(IPC.appLog, { scope, level, message }),
+    logPath: (): Promise<IpcResult<string>> => ipcRenderer.invoke(IPC.appLogPath)
   },
   shell: {
     openExternal: (url: string): Promise<IpcResult<boolean>> =>
