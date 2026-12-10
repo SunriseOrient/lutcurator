@@ -43,8 +43,9 @@ function onPaneDrag(e: PointerEvent): void {
   const rect = side.getBoundingClientRect()
   const tag = side.querySelector('.tag-pane') as HTMLElement | null
   const tagH = tag ? tag.getBoundingClientRect().height : 0
-  // 两条分隔条：照片/LUT 之间一条，LUT/标签之间一条
-  const freeSpace = Math.max(100, rect.height - tagH - RESIZER_H * 2)
+  // 分隔条数量随面板折叠变化（2 条 / 1 条 / 0 条），按实际存在的那几条算
+  const resH = side.querySelectorAll('.resizer-h').length * RESIZER_H
+  const freeSpace = Math.max(100, rect.height - tagH - resH)
   const y = e.clientY - rect.top - RESIZER_H / 2
   settings.data.treePaneRatio = Math.min(0.8, Math.max(0.2, y / freeSpace))
 }
@@ -122,6 +123,36 @@ const lutRoots = computed(() => library.roots.filter((r) => r.kind === 'lut'))
 /* ------------------------------------------------------------------ */
 /* LUT 分组折叠（状态持久化在本地 localStorage，不写数据库）             */
 /* ------------------------------------------------------------------ */
+
+/* ---- 三个面板的整体折叠（照片目录 / LUT / 标签） ---- */
+type PaneKey = 'tree' | 'lut' | 'tag'
+const PANE_COLLAPSE_KEY = 'lutelier.paneCollapsed'
+
+function loadPaneCollapse(): Record<PaneKey, boolean> {
+  const fallback: Record<PaneKey, boolean> = { tree: false, lut: false, tag: false }
+  try {
+    const raw = localStorage.getItem(PANE_COLLAPSE_KEY)
+    if (!raw) return fallback
+    const p = JSON.parse(raw) as Partial<Record<PaneKey, boolean>>
+    for (const k of ['tree', 'lut', 'tag'] as PaneKey[]) {
+      if (typeof p[k] === 'boolean') fallback[k] = p[k] as boolean
+    }
+  } catch {
+    // localStorage 不可用时用默认值
+  }
+  return fallback
+}
+
+const paneCollapsed = reactive<Record<PaneKey, boolean>>(loadPaneCollapse())
+
+function togglePane(k: PaneKey): void {
+  paneCollapsed[k] = !paneCollapsed[k]
+  try {
+    localStorage.setItem(PANE_COLLAPSE_KEY, JSON.stringify({ ...paneCollapsed }))
+  } catch {
+    // 仅影响持久化
+  }
+}
 
 const COLLAPSE_KEY = 'lutelier.lutGroupsCollapsed'
 
@@ -292,12 +323,21 @@ function closeLutSearch(): void {
 <template>
   <aside class="side">
     <!-- 照片目录 -->
-    <section class="pane tree-pane" :style="{ flex: `${settings.data.treePaneRatio} 1 0` }">
+    <section
+      class="pane tree-pane"
+      :class="{ collapsed: paneCollapsed.tree }"
+      :style="{
+        flex: paneCollapsed.tree ? '0 0 auto' : `${settings.data.treePaneRatio} 1 0`
+      }"
+    >
       <div class="pane-head">
-        <span>照片目录</span>
+        <span class="pane-title" @click="togglePane('tree')">
+          <span class="pane-caret" :class="{ open: !paneCollapsed.tree }">▶</span>
+          照片目录
+        </span>
         <button class="mini" title="添加照片目录" @click="addPhotoRoot">+</button>
       </div>
-      <div class="pane-body">
+      <div v-show="!paneCollapsed.tree" class="pane-body">
         <DirTreeNode
           v-for="node in library.tree"
           :key="node.path"
@@ -310,15 +350,24 @@ function closeLutSearch(): void {
       </div>
     </section>
 
-    <div class="resizer-h" title="拖动调整两个分区高度" @pointerdown="startPaneDrag" />
+    <div
+      v-if="!paneCollapsed.tree && !paneCollapsed.lut"
+      class="resizer-h"
+      title="拖动调整两个分区高度"
+      @pointerdown="startPaneDrag"
+    />
 
     <!-- LUT 列表 -->
     <section
       class="pane lut-pane"
-      :style="{ flex: `${1 - settings.data.treePaneRatio} 1 0` }"
+      :class="{ collapsed: paneCollapsed.lut }"
+      :style="{
+        flex: paneCollapsed.lut ? '0 0 auto' : `${1 - settings.data.treePaneRatio} 1 0`
+      }"
     >
       <div class="pane-head lut-head">
-        <span class="lut-title">
+        <span class="lut-title pane-title" @click="togglePane('lut')">
+          <span class="pane-caret" :class="{ open: !paneCollapsed.lut }">▶</span>
           LUT <span class="count">· {{ preview.filteredLuts.length }}</span>
         </span>
         <span class="head-actions">
@@ -399,7 +448,7 @@ function closeLutSearch(): void {
           </button>
         </span>
       </div>
-      <div v-if="intensityOpen" class="lut-intensity">
+      <div v-if="intensityOpen && !paneCollapsed.lut" class="lut-intensity">
         <div class="li-head">
           <span>LUT 强度</span>
           <span class="mono">{{ Math.round(preview.intensity * 100) }}%</span>
@@ -423,7 +472,7 @@ function closeLutSearch(): void {
           @keydown.esc="closeLutSearch"
         />
       </div>
-      <div class="pane-body">
+      <div v-show="!paneCollapsed.lut" class="pane-body">
         <template v-for="[dirName, list] in lutsByDir" :key="dirName">
           <button
             class="group-head"
@@ -464,18 +513,26 @@ function closeLutSearch(): void {
     </section>
 
     <div
+      v-if="!paneCollapsed.tag"
       class="resizer-h tag-resizer"
       title="拖动调整标签栏高度"
       @pointerdown="startTagDrag"
     />
 
     <!-- 标签 -->
-    <section class="pane tag-pane" :style="{ height: settings.data.tagPaneHeight + 'px' }">
+    <section
+      class="pane tag-pane"
+      :class="{ collapsed: paneCollapsed.tag }"
+      :style="paneCollapsed.tag ? {} : { height: settings.data.tagPaneHeight + 'px' }"
+    >
       <div class="pane-head">
-        <span>标签</span>
+        <span class="pane-title" @click="togglePane('tag')">
+          <span class="pane-caret" :class="{ open: !paneCollapsed.tag }">▶</span>
+          标签
+        </span>
         <button class="mini" title="新建标签" @click="startAddTag">+</button>
       </div>
-      <div class="pane-body">
+      <div v-show="!paneCollapsed.tag" class="pane-body">
         <div class="tag-list">
           <template v-for="tag in library.tags" :key="tag.id">
             <input
@@ -530,6 +587,29 @@ function closeLutSearch(): void {
 
 .lut-head {
   padding-right: 8px;
+}
+/* 面板标题可点击折叠 */
+.pane-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  user-select: none;
+}
+.pane-caret {
+  display: inline-block;
+  font-size: 8px;
+  line-height: 1;
+  color: var(--text-dim-2);
+  transition: transform 0.12s;
+  transform: rotate(0deg);
+}
+.pane-caret.open {
+  transform: rotate(90deg);
+}
+/* 折叠后面板只保留标题栏高度 */
+.pane.collapsed {
+  flex: 0 0 auto;
 }
 .lut-title {
   white-space: nowrap;
