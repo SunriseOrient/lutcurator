@@ -7,7 +7,7 @@
 <p align="center"><b>免费开源的 LUT 管理与照片调色预览工作台</b></p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.0-4c9aff" />
+  <img alt="version" src="https://img.shields.io/badge/version-0.3.0-4c9aff" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-4ec97f" />
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20x64-0078D6" />
   <img alt="electron" src="https://img.shields.io/badge/Electron-33-47848F" />
